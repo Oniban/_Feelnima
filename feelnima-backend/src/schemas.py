@@ -9,7 +9,7 @@ class EmotionSignal(BaseModel):
 
 
 class RecommendationRequest(BaseModel):
-    query: str = Field(..., min_length=2, examples=["I want a slow, rainy mystery"])
+    query: str = Field(..., min_length=1, examples=["I want a slow, rainy mystery"])
     emotion_signal: EmotionSignal
     target_genre: Optional[str] = None
 

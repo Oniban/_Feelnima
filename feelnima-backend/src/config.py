@@ -16,7 +16,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     embedding_model_id: str = "gemini-embedding-2"
-    llm_model_id: str = "gemini-3.5-flash"
+    llm_model_id: str = "gemini-2.5-flash"
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

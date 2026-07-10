@@ -4,7 +4,7 @@ import json
 import os
 from datetime import datetime, timezone
 from urllib.request import urlopen
-
+from constants import *
 import httpx
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.http import models as qmodels
@@ -18,13 +18,13 @@ def daily_export_url() -> str:
     return f"http://files.tmdb.org/p/exports/movie_ids_{now:%m_%d_%Y}.json.gz"
 
 
-def fetch_candidate_ids(min_popularity: float = 15.0, max_ids: int | None = None) -> list[int]:
+def fetch_candidate_ids(min_popularity:float, max_ids: int | None = None) -> list[int]:
     ids: list[int] = []
     with urlopen(daily_export_url(), timeout=60) as response:
         with gzip.GzipFile(fileobj=response) as gz:
             for raw_line in gz:
                 item = json.loads(raw_line)
-                if item.get("popularity", 0.0) >= min_popularity and not item.get("adult", True):
+                if item.get("popularity", 0.0) >= min_popularity:
                     ids.append(int(item["id"]))
                     if max_ids and len(ids) >= max_ids:
                         break
@@ -70,8 +70,8 @@ async def main() -> None:
     if not settings.qdrant_host or not settings.qdrant_api_key:
         raise RuntimeError("QDRANT_HOST and QDRANT_API_KEY are required for ingestion")
 
-    max_ids = int(os.getenv("INGEST_MAX_IDS", "0")) or None
-    candidate_ids = fetch_candidate_ids(max_ids=max_ids)
+    # max_ids = int(os.getenv("INGEST_MAX_IDS", "0")) or None
+    candidate_ids = fetch_candidate_ids(min_popularity,max_ids)
     limiter = asyncio.Semaphore(30)
     async with httpx.AsyncClient(timeout=20.0) as client:
         movies = await asyncio.gather(
