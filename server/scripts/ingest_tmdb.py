@@ -34,8 +34,8 @@ def fetch_candidate_ids(min_popularity:float, max_ids: int | None = None) -> lis
 async def fetch_movie(client: httpx.AsyncClient, limiter: asyncio.Semaphore, movie_id: int, token: str) -> dict | None:
     async with limiter:
         response = await client.get(
-            f"https://api.themoviedb.org/3/movie/{movie_id}?append_to_response=keywords",
-            headers={"Authorization": f"Bearer {token}"},
+            f"https://api.tmdb.org/3/movie/{movie_id}",
+            params={"api_key": token, "append_to_response": "keywords"},
         )
         if response.status_code >= 400:
             return None

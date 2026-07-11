@@ -14,35 +14,45 @@ class LLMService:
         self.base_url = "https://generativelanguage.googleapis.com/v1beta"
 
     async def synthesize_search_query(self, query: str, emotion: EmotionSignal) -> str:
-        if not self.settings.gemini_api_key:
-            return (
-                f"{query}. A {emotion.primary_emotion} cinematic mood with intensity "
-                f"{emotion.intensity:.2f}, emphasizing atmosphere, pacing, visual tone, "
-                "character psychology, and thematic texture."
-            )
-
-        return await self._generate_text(
-            system_instruction=(
-                "You are an expert cinematic prompt engineer. Transform raw movie "
-                "requests and detected emotional state into one dense paragraph for "
-                "vector search. Output only the search string."
-            ),
-            input_text=(
-                f'USER INPUT: "{query}"\n'
-                f"DETECTED MOOD: {emotion.primary_emotion} "
-                f"(Intensity: {emotion.intensity:.2f}/1.0)"
-            ),
-            temperature=0.4,
-            max_output_tokens=140,
+        fallback_query = (
+            f"{query}. A {emotion.primary_emotion} cinematic mood with intensity "
+            f"{emotion.intensity:.2f}, emphasizing atmosphere, pacing, visual tone, "
+            "character psychology, and thematic texture."
         )
+        if not self.settings.gemini_api_key:
+            return fallback_query
+
+        try:
+            return await self._generate_text(
+                system_instruction=(
+                    "You are an expert cinematic prompt engineer. Transform raw movie "
+                    "requests and detected emotional state into one dense paragraph for "
+                    "vector search. Output only the search string."
+                ),
+                input_text=(
+                    f'USER INPUT: "{query}"\n'
+                    f"DETECTED MOOD: {emotion.primary_emotion} "
+                    f"(Intensity: {emotion.intensity:.2f}/1.0)"
+                ),
+                temperature=0.4,
+                max_output_tokens=140,
+            )
+        except Exception as e:
+            print(f"Gemini synthesize_search_query failed: {e}. Falling back.")
+            return fallback_query
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        fallback_embeddings = [self._fallback_embedding(text, self.settings.embedding_dimensions) for text in texts]
         if not self.settings.gemini_api_key:
-            return [self._fallback_embedding(text, self.settings.embedding_dimensions) for text in texts]
+            return fallback_embeddings
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            tasks = [self._embed_text(client, text) for text in texts]
-            return await self._gather_limited(tasks, limit=10)
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                tasks = [self._embed_text(client, text) for text in texts]
+                return await self._gather_limited(tasks, limit=10)
+        except Exception as e:
+            print(f"Gemini embed_texts failed: {e}. Falling back.")
+            return fallback_embeddings
 
     async def build_vibe_reason(
         self,
@@ -51,26 +61,31 @@ class LLMService:
         movie_title: str,
         overview: str,
     ) -> str:
-        if not self.settings.gemini_api_key:
-            return (
-                f"Because you asked for {user_query.lower()} while feeling "
-                f"{emotion.primary_emotion}, {movie_title} is a strong fit for its mood, "
-                "pace, and emotional texture."
-            )
-
-        return await self._generate_text(
-            system_instruction=(
-                "You are an analytical movie concierge. Write one direct, empathetic "
-                "sentence explaining why a movie fits the user's query and mood."
-            ),
-            input_text=(
-                f'USER QUERY: "{user_query}"\n'
-                f"USER MOOD: {emotion.primary_emotion}\n"
-                f"TARGET MOVIE DATA:\n- Title: {movie_title}\n- Overview: {overview}"
-            ),
-            temperature=0.5,
-            max_output_tokens=80,
+        fallback_reason = (
+            f"Because you asked for {user_query.lower()} while feeling "
+            f"{emotion.primary_emotion}, {movie_title} is a strong fit for its mood, "
+            "pace, and emotional texture."
         )
+        if not self.settings.gemini_api_key:
+            return fallback_reason
+
+        try:
+            return await self._generate_text(
+                system_instruction=(
+                    "You are an analytical movie concierge. Write one direct, empathetic "
+                    "sentence explaining why a movie fits the user's query and mood."
+                ),
+                input_text=(
+                    f'USER QUERY: "{user_query}"\n'
+                    f"USER MOOD: {emotion.primary_emotion}\n"
+                    f"TARGET MOVIE DATA:\n- Title: {movie_title}\n- Overview: {overview}"
+                ),
+                temperature=0.5,
+                max_output_tokens=80,
+            )
+        except Exception as e:
+            print(f"Gemini build_vibe_reason failed: {e}. Falling back.")
+            return fallback_reason
 
     async def _generate_text(
         self,
@@ -79,16 +94,19 @@ class LLMService:
         temperature: float,
         max_output_tokens: int,
     ) -> str:
+        model = self.settings.llm_model_id
         response = await self._post_json(
-            "/interactions",
+            f"/models/{model}:generateContent",
             {
-                "model": self.settings.llm_model_id,
-                "system_instruction": system_instruction,
-                "input": input_text,
-                "store": False,
-                "generation_config": {
+                "contents": [
+                    {"role": "user", "parts": [{"text": input_text}]}
+                ],
+                "systemInstruction": {
+                    "parts": [{"text": system_instruction}]
+                },
+                "generationConfig": {
                     "temperature": temperature,
-                    "max_output_tokens": max_output_tokens,
+                    "maxOutputTokens": max_output_tokens,
                 },
             },
         )

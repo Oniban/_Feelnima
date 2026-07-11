@@ -40,7 +40,7 @@ SAMPLE_MOVIES = {
 class TMDBClient:
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.base_url = "https://api.themoviedb.org/3"
+        self.base_url = "https://api.tmdb.org/3"
 
     async def fetch_movie(self, tmdb_id: int) -> dict | None:
         if not self.settings.tmdb_api_read_access_token:
@@ -49,7 +49,7 @@ class TMDBClient:
         async with httpx.AsyncClient(timeout=12.0) as client:
             response = await client.get(
                 f"{self.base_url}/movie/{tmdb_id}",
-                headers={"Authorization": f"Bearer {self.settings.tmdb_api_read_access_token}"},
+                params={"api_key": self.settings.tmdb_api_read_access_token},
             )
             response.raise_for_status()
             return response.json()
