@@ -1,8 +1,6 @@
 from functools import lru_cache
-
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 class Settings(BaseSettings):
     fastapi_env: str = "development"
@@ -15,9 +13,38 @@ class Settings(BaseSettings):
     qdrant_collection: str = "movies_corpus"
 
     gemini_api_key: str = ""
-    embedding_model_id: str = "gemini-embedding-2"
+
+    embedding_model_id: str = "gemini-embedding-001"
     llm_model_id: str = "gemini-3.5-flash"
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
+
+    #  Ingestion (stage 1)
+    tmdb_min_popularity: float = 10.0
+    tmdb_max_ids: int = 1000
+    # TMDB's CDN enforces ~40-50 req/s and ~20 concurrent connections per IP.
+    tmdb_max_concurrency: int = 15
+    gemini_max_concurrency: int = 10
+
+    #  Caching
+    # If redis_url is empty, an in-memory cache is used instead
+    redis_url: str = ""
+    recommendation_cache_ttl_seconds: int = 3600
+    embedding_cache_ttl_seconds: int = 86400
+    tmdb_movie_cache_ttl_seconds: int = 86400
+    in_memory_cache_max_entries: int = 5000
+
+    #  Rate limiting
+    rate_limit_concurrency: int = Field(default=10, description="Max concurrent /api/recommend pipelines per instance")
+    rate_limit_velocity_max_requests: int = Field(default=5, description="Max requests per client per velocity window")
+    rate_limit_velocity_window_seconds: int = 10
+    rate_limit_daily_quota: int = Field(default=50, description="Max requests per client per UTC day")
+    # Only enable this if you know your deployment sits behind a reverse
+    # proxy/load balancer that itself sets (and cannot be spoofed on) the
+    # X-Forwarded-For header
+    trust_proxy_headers: bool = False
+
+    #  Logging
+    log_level: str = "INFO"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
