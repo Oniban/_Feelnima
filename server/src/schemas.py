@@ -1,6 +1,8 @@
+"""Pydantic models for the recommendation API request/response contract."""
 from typing import Optional
 from pydantic import BaseModel, Field
-# Happens Server Side
+
+
 class EmotionSignal(BaseModel):
     primary_emotion: str = Field(..., examples=["melancholic"])
     intensity: float = Field(..., ge=0.0, le=1.0, examples=[0.85])

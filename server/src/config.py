@@ -1,3 +1,4 @@
+"""Application settings loaded from environment variables and optional ``.env`` file."""
 from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -8,6 +9,8 @@ class Settings(BaseSettings):
     frontend_origins: str = "http://localhost:3000"
 
     tmdb_api_read_access_token: str = ""
+    # Optional v3 API key if you prefer not to use the v4 read access token.
+    tmdb_api_key: str = ""
     qdrant_host: str = ""
     qdrant_api_key: str = ""
     qdrant_collection: str = "movies_corpus"
@@ -52,7 +55,13 @@ class Settings(BaseSettings):
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.frontend_origins.split(",") if origin.strip()]
 
+    @property
+    def tmdb_credential(self) -> str:
+        """v4 read token or v3 API key (whichever is set)."""
+        return (self.tmdb_api_read_access_token or self.tmdb_api_key).strip()
+
 
 @lru_cache
 def get_settings() -> Settings:
+    """Cached settings singleton (safe to call from any module)."""
     return Settings()
