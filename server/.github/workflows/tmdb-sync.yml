@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: feelnima-backend
+        working-directory: server
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,5 +25,5 @@ jobs:
           QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
           QDRANT_COLLECTION: ${{ vars.QDRANT_COLLECTION || 'movies_corpus' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          EMBEDDING_MODEL_ID: ${{ vars.EMBEDDING_MODEL_ID || 'gemini-embedding-2' }}
+          EMBEDDING_MODEL_ID: ${{ vars.EMBEDDING_MODEL_ID || 'gemini-embedding-001' }}
           EMBEDDING_DIMENSIONS: ${{ vars.EMBEDDING_DIMENSIONS || '768' }}

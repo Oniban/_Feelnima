@@ -19,6 +19,8 @@ class VectorDBNotConfiguredError(RuntimeError):
 
 
 class VectorDB:
+    """Thin async wrapper around Qdrant for cosine search with optional genre filter."""
+
     def __init__(self, settings: Settings):
         if not settings.qdrant_host or not settings.qdrant_api_key:
             missing = [
@@ -45,29 +47,32 @@ class VectorDB:
         target_genre: str | None = None,
         limit: int = 10,
     ) -> list[dict]:
+        """Cosine similarity search; optional payload filter on ``genres`` array."""
         query_filter = None
         if target_genre:
-            target_genre = target_genre.title()
+            # Payload stores TMDB genre names (e.g. "Mystery"); title-case user input.
+            target_genre = target_genre.strip().title()
             query_filter = qmodels.Filter(
                 must=[
                     qmodels.FieldCondition(
                         key="genres",
-                        match=qmodels.MatchValue(value=target_genre),
+                        match=qmodels.MatchAny(any=[target_genre]),
                     )
                 ]
             )
         # Main search query
         results = await self._with_retry(
-            lambda: self.client.search(
+            lambda: self.client.query_points(
                 collection_name=self.settings.qdrant_collection,
-                query_vector=query_vector,
+                query=query_vector,
                 query_filter=query_filter,
                 limit=limit,
             )
         )
-        return [{"payload": hit.payload or {}, "score": hit.score} for hit in results]
+        return [{"payload": hit.payload or {}, "score": hit.score} for hit in results.points]
     # Makes sure the collection exists if not creates it
     async def ensure_collection(self, vector_size: int) -> None:
+        """Create the configured collection if it does not exist (ingestion / ops)."""
         collections = await self._with_retry(lambda: self.client.get_collections())
         names = {item.name for item in collections.collections}
         if self.settings.qdrant_collection in names:
