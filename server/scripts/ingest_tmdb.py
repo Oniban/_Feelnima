@@ -1,16 +1,31 @@
 """Qdrant ingestion job (pipeline stage 1).
-    python -m ingest_tmdb
-    python -m ingest_tmdb --min-popularity 5 --max-ids 2000
-    python -m ingest_tmdb --dry-run   # fetch + embed but skip the Qdrant upsert
+
+Run from the ``server/`` directory (so ``src`` imports resolve):
+
+    cd server && source .venv/bin/activate
+    python scripts/ingest_tmdb.py
+    python scripts/ingest_tmdb.py --min-popularity 5 --max-ids 2000
+    python scripts/ingest_tmdb.py --dry-run   # fetch + embed; skip Qdrant upsert
+
+Embedding ~1000 movies can take 15–45+ minutes depending on Gemini rate limits
+and ``GEMINI_MAX_CONCURRENCY`` — wait for "Upserted N / N" before testing search.
 """
 import argparse
 import asyncio
 import gzip
 import json
 import random
+import sys
 import urllib.error
 import urllib.request
+from importlib.metadata import PackageNotFoundError, version
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+# Allow `python scripts/ingest_tmdb.py` from the server/ directory without PYTHONPATH.
+_SERVER_ROOT = Path(__file__).resolve().parents[1]
+if str(_SERVER_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVER_ROOT))
 
 import httpx
 from qdrant_client import AsyncQdrantClient
@@ -19,6 +34,7 @@ from qdrant_client.http import models as qmodels
 from src.config import get_settings
 from src.logging_config import get_logger, setup_logging
 from src.services.llm_service import LLMService
+from src.services.tmdb_auth import tmdb_auth_for_request, tmdb_credential_hint
 
 logger = get_logger("ingest_tmdb")
 
@@ -76,17 +92,19 @@ async def fetch_movie(
     client: httpx.AsyncClient,
     limiter: asyncio.Semaphore,
     movie_id: int,
-    token: str,
+    credential: str,
     max_retries: int = 2,
 ) -> dict | None:
     # If any metadata about the movie is missing we simply replace it with None instead of raising an error and stopping the whole process
     delay = 0.4
+    auth_headers, auth_params = tmdb_auth_for_request(credential)
     async with limiter:
         for attempt in range(max_retries + 1):
             try:
                 response = await client.get(
                     f"https://api.tmdb.org/3/movie/{movie_id}",
-                    params={"api_key": token, "append_to_response": "keywords"},
+                    params={**auth_params, "append_to_response": "keywords"},
+                    headers=auth_headers,
                 )
             except httpx.TransportError as exc:
                 logger.warning("Transport error fetching movie_id=%d (attempt %d): %s", movie_id, attempt + 1, exc)
@@ -102,6 +120,9 @@ async def fetch_movie(
                         "genres": [genre.get("name") for genre in data.get("genres", []) if genre.get("name")],
                         "release_date": data.get("release_date", ""),
                     }
+                if response.status_code == 401:
+                    logger.error("TMDB authentication failed (401) for movie_id=%d", movie_id)
+                    return None
                 if response.status_code not in _RETRYABLE_STATUS_CODES:
                     logger.error("Non-retryable status %d for movie_id=%d", response.status_code, movie_id)
                     return None
@@ -133,9 +154,78 @@ def semantic_document(movie: dict) -> str:
     )
 
 
+def _qdrant_client_package_version() -> str | None:
+    try:
+        return version("qdrant-client")
+    except PackageNotFoundError:
+        return None
+
+
+def _warn_qdrant_client_version() -> None:
+    pkg = _qdrant_client_package_version()
+    if pkg is None:
+        return
+    logger.info("Using qdrant-client %s (server should be within one minor version)", pkg)
+    parts = pkg.split(".")
+    if len(parts) >= 2:
+        try:
+            minor = int(parts[1])
+        except ValueError:
+            return
+        if minor < 17:
+            logger.warning(
+                "qdrant-client %s is older than recommended for Qdrant Cloud 1.18.x. "
+                "Upgrade in this venv: pip install -r requirements.txt  "
+                "(then re-run ingest). Continuing anyway.",
+                pkg,
+            )
+
+
+async def embed_documents_with_progress(
+    llm: LLMService,
+    movies: list[dict],
+    *,
+    chunk_size: int = 10,
+) -> list[list[float]]:
+    """Embed in small chunks so long Gemini runs log progress instead of looking hung."""
+    documents = [semantic_document(movie) for movie in movies]
+    vectors: list[list[float]] = []
+    total = len(documents)
+    for offset in range(0, total, chunk_size):
+        chunk = documents[offset : offset + chunk_size]
+        end = min(offset + chunk_size, total)
+        logger.info(
+            "Embedding %d–%d of %d via Gemini (often ~30–120s per chunk of %d; not stuck)",
+            offset + 1,
+            end,
+            total,
+            len(chunk),
+        )
+        vectors.extend(await llm.embed_texts(chunk))
+    return vectors
+
+
+def create_qdrant_client(settings):
+    """Build AsyncQdrantClient; skip strict version check only when client package is outdated."""
+    pkg = _qdrant_client_package_version() or ""
+    parts = pkg.split(".")
+    check_compatibility = True
+    if len(parts) >= 2 and parts[0] == "1":
+        try:
+            if int(parts[1]) < 17:
+                check_compatibility = False
+        except ValueError:
+            pass
+    return AsyncQdrantClient(
+        url=settings.qdrant_host,
+        api_key=settings.qdrant_api_key,
+        check_compatibility=check_compatibility,
+    )
+
+
 def parse_args() -> argparse.Namespace:
     settings = get_settings()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Ingest TMDB movies into Qdrant (see scripts/ingest_tmdb.py docstring).")
     parser.add_argument("--min-popularity", type=float, default=settings.tmdb_min_popularity)
     parser.add_argument("--max-ids", type=int, default=settings.tmdb_max_ids)
     parser.add_argument(
@@ -144,13 +234,34 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+async def verify_tmdb_credential(client: httpx.AsyncClient, credential: str) -> None:
+    """Fail fast with a clear message before fetching hundreds of titles."""
+    auth_headers, auth_params = tmdb_auth_for_request(credential)
+    response = await client.get(
+        "https://api.tmdb.org/3/movie/550",
+        params=auth_params,
+        headers=auth_headers,
+    )
+    if response.status_code == 401:
+        raise RuntimeError(f"TMDB authentication failed (401). {tmdb_credential_hint()}")
+    if response.status_code >= 400:
+        raise RuntimeError(
+            f"TMDB credential check failed with HTTP {response.status_code}. "
+            f"Response: {response.text[:200]}"
+        )
+
+
 async def main() -> None:
     settings = get_settings()
     setup_logging(settings.log_level)
     args = parse_args()
 
-    if not settings.tmdb_api_read_access_token:
-        raise RuntimeError("TMDB_API_READ_ACCESS_TOKEN is required for ingestion")
+    credential = settings.tmdb_credential
+    if not credential:
+        raise RuntimeError(
+            "TMDB credentials are required for ingestion. Set TMDB_API_READ_ACCESS_TOKEN "
+            "(v4 JWT starting with eyJ) or TMDB_API_KEY (v3 short key) in .env"
+        )
     if not args.dry_run and (not settings.qdrant_host or not settings.qdrant_api_key):
         raise RuntimeError("QDRANT_HOST and QDRANT_API_KEY are required for ingestion (or pass --dry-run)")
 
@@ -159,9 +270,10 @@ async def main() -> None:
     # Fetching all the movies in a batch using asyncio.gather
     limiter = asyncio.Semaphore(settings.tmdb_max_concurrency)
     async with httpx.AsyncClient(timeout=20.0) as client:
+        await verify_tmdb_credential(client, credential)
         movies = await asyncio.gather(
             *(
-                fetch_movie(client, limiter, movie_id, settings.tmdb_api_read_access_token)
+                fetch_movie(client, limiter, movie_id, credential)
                 for movie_id in candidate_ids
             ),
             return_exceptions=True,
@@ -180,7 +292,8 @@ async def main() -> None:
     qdrant = None
     try:
         if not args.dry_run:
-            qdrant = AsyncQdrantClient(url=settings.qdrant_host, api_key=settings.qdrant_api_key)
+            _warn_qdrant_client_version()
+            qdrant = create_qdrant_client(settings)
             collections = await qdrant.get_collections()
             if settings.qdrant_collection not in {item.name for item in collections.collections}:
                 await qdrant.create_collection(
@@ -195,7 +308,7 @@ async def main() -> None:
         for offset in range(0, len(clean_movies), 100):
             batch = clean_movies[offset : offset + 100]
             try:
-                vectors = await llm.embed_texts([semantic_document(movie) for movie in batch])
+                vectors = await embed_documents_with_progress(llm, batch)
                 if qdrant is not None:
                     points = [
                         qmodels.PointStruct(
