@@ -25,6 +25,26 @@ _RERANK_RESPONSE_SCHEMA = {
     "required": ["ordered_tmdb_ids"],
 }
 
+_VIBE_REASONS_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reasons": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tmdb_id": {"type": "integer"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["tmdb_id", "reason"],
+            },
+            "description": "One entry per candidate movie, each with a one-sentence "
+            "explanation of why it fits the user's query and mood.",
+        }
+    },
+    "required": ["reasons"],
+}
+
 _RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 
 class LLMService:
@@ -105,31 +125,45 @@ class LLMService:
             return original_order
         return reranked
 
-    # Stage 6: contextual justification
-    async def build_vibe_reason(
+    # Stage 6: contextual justification — ONE call covering every candidate
+    # (not one call per movie). This is the main lever against free-tier RPM
+    # limits: with up to 6 candidates, the old per-movie version alone could
+    # burn 6 Gemini requests in a single /api/recommend call. Mirrors the
+    # rerank() pattern: structured JSON output, one entry per tmdb_id.
+    async def build_vibe_reasons(
         self,
         user_query: str,
         emotion: EmotionSignal,
-        movie_title: str,
-        overview: str,
-    ) -> str:
+        movies: list[dict],
+    ) -> dict[int, str]:
+        if not movies:
+            return {}
+        listing = "\n".join(
+            f"- tmdb_id={m['tmdb_id']}: \"{m['title']}\" — {m.get('overview', '')[:280]}"
+            for m in movies
+        )
         try:
-            return await self._generate_text(
+            raw = await self._generate_text(
                 system_instruction=(
-                    "You are an analytical movie concierge. Write one direct, empathetic "
-                    "sentence explaining why a movie fits the user's query and mood."
+                    "You are an analytical movie concierge. For EACH movie listed, write "
+                    "one direct, empathetic sentence explaining why it fits the user's "
+                    "query and mood. Return exactly one entry per tmdb_id given — do not "
+                    "add, drop, or invent ids."
                 ),
                 input_text=(
                     f'USER QUERY: "{user_query}"\n'
                     f"USER MOOD: {emotion.primary_emotion}\n"
-                    f"TARGET MOVIE DATA:\n- Title: {movie_title}\n- Overview: {overview}"
+                    f"CANDIDATES:\n{listing}"
                 ),
                 temperature=0.5,
-                max_output_tokens=80,
+                max_output_tokens=80 * len(movies),
+                response_schema=_VIBE_REASONS_RESPONSE_SCHEMA,
             )
+            data = _parse_json_response(raw)
+            return {int(item["tmdb_id"]): item["reason"] for item in data["reasons"]}
         except Exception:
-            logger.warning("Vibe reason generation failed for title=%r; using fallback text", movie_title, exc_info=True)
-            return f"\"{movie_title}\" is a strong match for a {emotion.primary_emotion} mood tonight."
+            logger.warning("Batched vibe reason generation failed; using fallback text for all candidates", exc_info=True)
+            return {}
 
     # Low-level Gemini REST calls
     async def _generate_text(

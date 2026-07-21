@@ -185,17 +185,18 @@ async def recommend(
     order_index = {tmdb_id: position for position, tmdb_id in enumerate(reranked_ids)}
     candidates.sort(key=lambda c: order_index.get(c["tmdb_id"], len(reranked_ids)))
 
-    # --- Stage 6: Contextual justification ---
-    reasons = await asyncio.gather(
-        *(
-            llm_service.build_vibe_reason(request.query, emotion, movie["title"], movie["overview"])
-            for movie in candidates
-        )
-    )
+    # --- Stage 6: Contextual justification (single batched Gemini call for all candidates) ---
+    reason_map = await llm_service.build_vibe_reasons(request.query, emotion, candidates)
 
     movies = [
-        MovieRecommendation(**movie, vibe_match_reason=reason)
-        for movie, reason in zip(candidates, reasons)
+        MovieRecommendation(
+            **movie,
+            vibe_match_reason=reason_map.get(
+                movie["tmdb_id"],
+                f"\"{movie['title']}\" is a strong match for a {emotion.primary_emotion} mood tonight.",
+            ),
+        )
+        for movie in candidates
     ]
     response = RecommendationResponse(
         synthesized_query=synthesized_query,

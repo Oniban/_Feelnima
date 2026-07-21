@@ -11,7 +11,7 @@ from src.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-_RETRYABLE_SERVER_STATUS = {500, 502, 503, 504}
+_RETRYABLE_SERVER_STATUS = {429, 500, 502, 503, 504}
 
 
 class VectorDBNotConfiguredError(RuntimeError):
