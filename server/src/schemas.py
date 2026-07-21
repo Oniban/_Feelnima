@@ -1,7 +1,6 @@
-"""Pydantic models for the recommendation API request/response contract."""
+# Pydantic models for the recommendation API request/response
 from typing import Optional
 from pydantic import BaseModel, Field
-
 
 class EmotionSignal(BaseModel):
     primary_emotion: str = Field(..., examples=["melancholic"])

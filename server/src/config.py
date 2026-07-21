@@ -1,4 +1,3 @@
-"""Application settings loaded from environment variables and optional ``.env`` file."""
 from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -9,7 +8,6 @@ class Settings(BaseSettings):
     frontend_origins: str = "http://localhost:3000"
 
     tmdb_api_read_access_token: str = ""
-    # Optional v3 API key if you prefer not to use the v4 read access token.
     tmdb_api_key: str = ""
     qdrant_host: str = ""
     qdrant_api_key: str = ""
@@ -17,9 +15,10 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
 
-    embedding_model_id: str = "gemini-embedding-001"
     llm_model_id: str = "gemini-3.5-flash"
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
+    local_embedding_model_id: str = "BAAI/bge-base-en-v1.5"
+    embedding_use_gpu: bool = False
 
     #  Ingestion (stage 1)
     tmdb_min_popularity: float = 10.0

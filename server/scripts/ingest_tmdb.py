@@ -1,15 +1,5 @@
-"""Qdrant ingestion job (pipeline stage 1).
+# Qdrant ingestion job (pipeline stage 1).
 
-Run from the ``server/`` directory (so ``src`` imports resolve):
-
-    cd server && source .venv/bin/activate
-    python scripts/ingest_tmdb.py
-    python scripts/ingest_tmdb.py --min-popularity 5 --max-ids 2000
-    python scripts/ingest_tmdb.py --dry-run   # fetch + embed; skip Qdrant upsert
-
-Embedding ~1000 movies can take 15–45+ minutes depending on Gemini rate limits
-and ``GEMINI_MAX_CONCURRENCY`` — wait for "Upserted N / N" before testing search.
-"""
 import argparse
 import asyncio
 import gzip
@@ -22,7 +12,7 @@ from importlib.metadata import PackageNotFoundError, version
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-# Allow `python scripts/ingest_tmdb.py` from the server/ directory without PYTHONPATH.
+# Allow `python scripts/ingest_tmdb.py` from the server/ directory
 _SERVER_ROOT = Path(__file__).resolve().parents[1]
 if str(_SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(_SERVER_ROOT))
@@ -33,7 +23,7 @@ from qdrant_client.http import models as qmodels
 
 from src.config import get_settings
 from src.logging_config import get_logger, setup_logging
-from src.services.llm_service import LLMService
+from src.services.embedding_service import EmbeddingService
 from src.services.tmdb_auth import tmdb_auth_for_request, tmdb_credential_hint
 
 logger = get_logger("ingest_tmdb")
@@ -182,26 +172,19 @@ def _warn_qdrant_client_version() -> None:
 
 
 async def embed_documents_with_progress(
-    llm: LLMService,
+    embedder: EmbeddingService,
     movies: list[dict],
     *,
-    chunk_size: int = 10,
+    chunk_size: int = 50,
 ) -> list[list[float]]:
-    """Embed in small chunks so long Gemini runs log progress instead of looking hung."""
     documents = [semantic_document(movie) for movie in movies]
     vectors: list[list[float]] = []
     total = len(documents)
     for offset in range(0, total, chunk_size):
         chunk = documents[offset : offset + chunk_size]
         end = min(offset + chunk_size, total)
-        logger.info(
-            "Embedding %d–%d of %d via Gemini (often ~30–120s per chunk of %d; not stuck)",
-            offset + 1,
-            end,
-            total,
-            len(chunk),
-        )
-        vectors.extend(await llm.embed_texts(chunk))
+        logger.info("Embedding %d–%d of %d locally (fastembed; not stuck)", offset + 1, end, total)
+        vectors.extend(await embedder.embed_documents(chunk))
     return vectors
 
 
@@ -288,7 +271,7 @@ async def main() -> None:
             clean_movies.append(movie)
     logger.info("%d/%d candidates have usable overviews and will be embedded", len(clean_movies), len(candidate_ids))
 
-    llm = LLMService(settings)
+    embedder = EmbeddingService(settings)
     qdrant = None
     try:
         if not args.dry_run:
@@ -308,7 +291,7 @@ async def main() -> None:
         for offset in range(0, len(clean_movies), 100):
             batch = clean_movies[offset : offset + 100]
             try:
-                vectors = await embed_documents_with_progress(llm, batch)
+                vectors = await embed_documents_with_progress(embedder, batch)
                 if qdrant is not None:
                     points = [
                         qmodels.PointStruct(
@@ -337,7 +320,7 @@ async def main() -> None:
                 failed_batches,
             )
     finally:
-        await llm.aclose()
+        await embedder.aclose()
         if qdrant is not None:
             await qdrant.close()
 

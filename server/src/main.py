@@ -11,10 +11,14 @@ from src.config import get_settings
 from src.exceptions import NoResultsError, register_exception_handlers
 from src.logging_config import get_logger, new_request_id, reset_request_id, set_request_id, setup_logging
 from src.rate_limiter import RateLimiter, RateLimitSettings
-from src.schemas import MovieRecommendation, RecommendationRequest, RecommendationResponse
+from src.schemas import EmotionSignal, MovieRecommendation, RecommendationRequest, RecommendationResponse
+from src.services.embedding_service import EmbeddingService
 from src.services.llm_service import LLMService
 from src.services.tmdb_client import TMDBClient
 from src.services.vector_db import VectorDB
+
+# Used when the client doesn't supply emotion_signal
+_NEUTRAL_EMOTION = EmotionSignal(primary_emotion="neutral", intensity=0.5)
 
 settings = get_settings()
 setup_logging(settings.log_level)
@@ -37,7 +41,12 @@ rate_limiter = RateLimiter(
 
 @lru_cache
 def get_llm_service() -> LLMService:
-    return LLMService(settings, cache=json_cache)
+    return LLMService(settings)
+
+
+@lru_cache
+def get_embedding_service() -> EmbeddingService:
+    return EmbeddingService(settings)
 
 
 @lru_cache
@@ -53,7 +62,7 @@ def get_tmdb_client() -> TMDBClient:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     yield
-    for getter in (get_llm_service, get_vector_db, get_tmdb_client):
+    for getter in (get_llm_service, get_embedding_service, get_vector_db, get_tmdb_client):
         if getter.cache_info().currsize:
             await getter().aclose()
 
@@ -68,13 +77,9 @@ app.add_middleware(
 )
 register_exception_handlers(app)
 
-
+#Tags every request with a correlation id and logs method/path/status/latency for every request without needing per-route boilerplate.
 @app.middleware("http")
 async def request_context_middleware(request: Request, call_next):
-    """Tags every request with a correlation id (returned as X-Request-ID and
-    threaded through every log line via logging_config's contextvar) and logs
-    method/path/status/latency for every request without needing per-route
-    boilerplate."""
     request_id = new_request_id()
     token = set_request_id(request_id)
     start = time.monotonic()
@@ -94,11 +99,8 @@ async def request_context_middleware(request: Request, call_next):
     )
     return response
 
-
+# Concurrency slot is always released afterthe response is sent (or the request fails)
 async def rate_limit_dependency(request: Request):
-    """A yield-dependency so the concurrency slot is always released after
-    the response is sent (or the request fails), regardless of which code
-    path in the handler below returns or raises."""
     slot = await rate_limiter.enforce(request)
     try:
         yield
@@ -126,12 +128,11 @@ async def health() -> dict:
 async def recommend(
     request: RecommendationRequest,
     llm_service: LLMService = Depends(get_llm_service),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
     vector_db: VectorDB = Depends(get_vector_db),
     tmdb_client: TMDBClient = Depends(get_tmdb_client),
 ) -> RecommendationResponse:
-    # Normalize once up front: both the cache key and every downstream
-    # embedding/LLM call should see the same clean text, so that "sad movie",
-    # "  Sad Movie  ", and "sad movie\n" all hit the same cache entries.
+    # Normalizes text
     normalized_query = " ".join(request.query.split())
     genre_key = (request.target_genre or "").strip().lower()
     emotion_override_key = (
@@ -146,21 +147,14 @@ async def recommend(
         logger.info("Recommendation cache hit")
         return RecommendationResponse(**cached)
 
-    # --- Stage 2: emotion detection + query enhancement ---
-    # Both of these are soft stages: llm_service degrades gracefully on its
-    # own (neutral emotion / raw query) rather than raising, so no try/except
-    # is needed here.
-    emotion = request.emotion_signal or await llm_service.analyze_emotion(normalized_query)
+    # --- Stage 2: mood + query enhancement ---
+    emotion = request.emotion_signal or _NEUTRAL_EMOTION
     synthesized_query = await llm_service.synthesize_search_query(normalized_query, emotion)
 
-    # --- Stage 3: embedding (hard dependency) ---
-    # embed_query raises UpstreamServiceError on failure, which the
-    # centralized handler turns into a clean 503 — there's no reasonable
-    # fallback for "we couldn't compute a search vector".
-    query_vector = await llm_service.embed_query(synthesized_query)
+    # --- Stage 3: embedding ---
+    query_vector = await embedding_service.embed_query(synthesized_query)
 
-    # --- Stage 4: vector search (hard dependency; vector_db already wraps
-    # Qdrant failures into VectorDBUnavailableError) ---
+    # --- Stage 4: vector search ---
     matches = await vector_db.search(query_vector, request.target_genre, limit=6)
 
     tmdb_ids = [int(match["payload"].get("tmdb_id") or match["payload"].get("id") or 0) for match in matches]
@@ -168,8 +162,7 @@ async def recommend(
     if not tmdb_ids:
         raise NoResultsError()
 
-    # Hydrate from TMDB concurrently. return_exceptions=True means one slow/
-    # failing movie can't take down the other five; we log and skip it below.
+    # Hydrate from TMDB concurrently..
     hydrated = await asyncio.gather(
         *(tmdb_client.fetch_movie(movie_id) for movie_id in tmdb_ids),
         return_exceptions=True,
@@ -188,17 +181,11 @@ async def recommend(
         raise NoResultsError()
 
     # --- Stage 5: LLM reranking ---
-    # Never raises: falls back to the original vector-search order internally
-    # if the call fails or returns something that isn't a valid permutation.
     reranked_ids = await llm_service.rerank(request.query, emotion, candidates)
     order_index = {tmdb_id: position for position, tmdb_id in enumerate(reranked_ids)}
     candidates.sort(key=lambda c: order_index.get(c["tmdb_id"], len(reranked_ids)))
 
-    # --- Stage 6: contextual justification ---
-    # Run concurrently rather than the original sequential loop (real latency
-    # win when there are 6 candidates); llm_service bounds overall Gemini
-    # concurrency itself and supplies a templated fallback reason per-item on
-    # failure, so one bad generation can't drop an otherwise good match.
+    # --- Stage 6: Contextual justification ---
     reasons = await asyncio.gather(
         *(
             llm_service.build_vibe_reason(request.query, emotion, movie["title"], movie["overview"])
