@@ -15,6 +15,12 @@ export interface MovieRecommendation {
   vibe_match_reason: string;
 }
 
+export interface RecommendationResponse {
+  synthesized_query: string;
+  detected_emotion: EmotionSignal;
+  results: MovieRecommendation[];
+}
+
 export async function fetchRecommendations(input: {
   query: string;
   emotion_signal: EmotionSignal;
@@ -31,8 +37,5 @@ export async function fetchRecommendations(input: {
     throw new Error(message || "Recommendation request failed");
   }
 
-  return response.json() as Promise<{
-    synthesized_query: string;
-    results: MovieRecommendation[];
-  }>;
+  return response.json() as Promise<RecommendationResponse>;
 }

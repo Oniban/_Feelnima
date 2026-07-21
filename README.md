@@ -43,3 +43,8 @@ cd feelnima-frontend
 npm install
 npm run dev
 ```
+
+    cd server && source .venv/bin/activate
+    python scripts/ingest_tmdb.py
+    python scripts/ingest_tmdb.py --min-popularity 5 --max-ids 2000
+    python scripts/ingest_tmdb.py --dry-run   # fetch + embed; skip Qdrant upsert

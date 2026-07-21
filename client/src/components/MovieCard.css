@@ -1,0 +1,214 @@
+.movie-card {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  animation: card-in 0.7s var(--delay) cubic-bezier(.16, 1, .3, 1) both;
+  transition: transform 0.35s cubic-bezier(.16, 1, .3, 1), border-color 0.35s, box-shadow 0.35s;
+}
+
+.movie-card:hover {
+  z-index: 2;
+  border-color: rgba(186, 157, 255, 0.3);
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.38), 0 0 40px rgba(118, 82, 210, 0.09);
+  transform: translateY(-8px);
+}
+
+.poster-link {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 2 / 2.75;
+  background: #15141e;
+}
+
+.movie-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.7s cubic-bezier(.16, 1, .3, 1), filter 0.4s;
+}
+
+.movie-card:hover .movie-poster {
+  transform: scale(1.045);
+  filter: brightness(0.78);
+}
+
+.poster-link::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 35%;
+  content: "";
+  background: linear-gradient(transparent, rgba(5, 5, 12, 0.8));
+  pointer-events: none;
+}
+
+.poster-sheen {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(115deg, transparent 25%, rgba(255, 255, 255, 0.13) 47%, transparent 65%);
+  transform: translateX(-80%);
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+.movie-card:hover .poster-sheen {
+  opacity: 1;
+  animation: sheen 1.1s ease forwards;
+}
+
+.rating {
+  position: absolute;
+  z-index: 1;
+  top: 11px;
+  right: 11px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 9px;
+  color: #ffeab1;
+  background: rgba(10, 10, 17, 0.52);
+  backdrop-filter: blur(12px);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.open-cue {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  gap: 8px;
+  color: white;
+  background: rgba(20, 17, 29, 0.58);
+  backdrop-filter: blur(15px);
+  opacity: 0;
+  font-size: 0.72rem;
+  transform: translate(-50%, -35%);
+  transition: opacity 0.3s, transform 0.3s;
+  white-space: nowrap;
+}
+
+.movie-card:hover .open-cue {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+}
+
+.movie-info {
+  padding: 14px 14px 15px;
+}
+
+.movie-topline {
+  display: flex;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 8px;
+  color: #6f6c79;
+  font-size: 0.61rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.movie-topline span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.movie-info h3 {
+  margin: 7px 0 7px;
+  overflow: hidden;
+  color: #f1eff6;
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.movie-info h3 a {
+  text-decoration: none;
+  color: inherit;
+}
+
+.movie-info h3 a:hover {
+  color: #c9b3ff;
+}
+
+.movie-info > p {
+  display: -webkit-box;
+  min-height: 48px;
+  margin: 0;
+  overflow: hidden;
+  color: #777481;
+  font-size: 0.69rem;
+  line-height: 1.48;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.movie-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.movie-actions a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  font-size: 0.63rem;
+  transition: color 0.2s, transform 0.2s;
+}
+
+.imdb-link {
+  color: #8c8898;
+}
+
+.imdb-link:hover {
+  color: #f4c84b;
+}
+
+.netflix-link {
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  color: #aaa6b2;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.netflix-link b {
+  color: #e50914;
+  font-size: 0.9rem;
+}
+
+.netflix-link:hover {
+  color: white;
+  border-color: rgba(229, 9, 20, 0.25);
+  transform: translateY(-1px);
+}
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(28px) scale(0.97); }
+}
+
+@keyframes sheen {
+  to { transform: translateX(80%); }
+}
+
+@media (max-width: 520px) {
+  .movie-card { border-radius: 15px; }
+  .movie-info { padding: 11px; }
+  .movie-info > p { display: none; }
+  .movie-actions { display: block; }
+  .imdb-link { display: none !important; }
+  .netflix-link { justify-content: center; }
+  .movie-topline span:last-child { display: none; }
+}

@@ -1,66 +1,88 @@
-import { MovieRecommendation } from "@/utils/api";
-import { Calendar, Star } from "lucide-react";
+"use client";
 
-export function MovieGrid({ movies }: { movies: MovieRecommendation[] }) {
-  if (!movies.length) {
-    return (
-      <section className="empty-state" aria-label="No recommendations yet">
-        <div className="empty-frame">
-          <span />
-          <span />
-          <span />
-        </div>
-        <div>
-          <h3>Your recommendations will appear here.</h3>
-          <p>Try a feeling, setting, tempo, or genre. The more specific the mood, the better the match.</p>
-        </div>
-      </section>
-    );
-  }
+import { MovieRecommendation } from "@/utils/api";
+import MovieCard from "./MovieCard";
+import "./MovieGrid.css";
+
+const EMOTIONS: Record<string, { label: string; icon: string }> = {
+  sadness: { label: "a little low", icon: "☂" },
+  melancholic: { label: "a little low", icon: "☂" },
+  joy: { label: "bright & buoyant", icon: "☀" },
+  hopeful: { label: "bright & buoyant", icon: "☀" },
+  anger: { label: "charged up", icon: "ϟ" },
+  angry: { label: "charged up", icon: "ϟ" },
+  fear: { label: "on edge", icon: "◌" },
+  disgust: { label: "over it", icon: "〰" },
+  surprise: { label: "curious", icon: "✦" },
+  neutral: { label: "open to anything", icon: "○" },
+};
+
+const GOAL_COPY: Record<string, string> = {
+  lift: "to gently move the needle upward",
+  match: "to meet you exactly where you are",
+  escape: "to take you somewhere completely different",
+};
+
+interface MovieGridProps {
+  movies: MovieRecommendation[];
+  emotion?: string;
+  goal?: string;
+  synthesizedQuery?: string;
+  loading?: boolean;
+  onRefresh: () => void;
+  onSelectMovie?: (movie: MovieRecommendation) => void;
+}
+
+export function MovieGrid({
+  movies,
+  emotion = "neutral",
+  goal = "lift",
+  synthesizedQuery,
+  loading = false,
+  onRefresh,
+  onSelectMovie,
+}: MovieGridProps) {
+  const mood = EMOTIONS[emotion] || EMOTIONS.neutral;
+  const goalText = GOAL_COPY[goal] || GOAL_COPY.lift;
+
+  const sampleGenres = Array.from(
+    new Set(movies.flatMap((m) => m.genres || []))
+  ).slice(0, 3);
 
   return (
-    <section className="movie-grid" aria-label="Recommended movies">
-      {movies.map((movie) => (
-        <article key={movie.tmdb_id} className="movie-card">
-          <div className="poster-wrap">
-            {movie.poster_path ? (
-              <img
-                src={`https://image.tmdb.org/t/p/w500${movie.poster_path}`}
-                alt={movie.title}
-                loading="lazy"
-              />
-            ) : (
-              <div className="poster-fallback">{movie.title}</div>
-            )}
-            {movie.vote_average ? (
-              <span className="rating-chip">
-                <Star size={14} aria-hidden />
-                {movie.vote_average.toFixed(1)}
-              </span>
-            ) : null}
-          </div>
-          <div className="movie-body">
-            <div className="movie-meta">
-              <h2>{movie.title}</h2>
-              {movie.release_date ? (
-                <span>
-                  <Calendar size={14} aria-hidden />
-                  {new Date(movie.release_date).getFullYear()}
-                </span>
-              ) : null}
-            </div>
-            {movie.genres?.length ? (
-              <div className="genre-row">
-                {movie.genres.slice(0, 3).map((genre) => (
-                  <span key={genre}>{genre}</span>
-                ))}
-              </div>
-            ) : null}
-            {movie.tagline ? <p className="tagline">{movie.tagline}</p> : null}
-            <p className="reason">{movie.vibe_match_reason}</p>
-          </div>
-        </article>
-      ))}
+    <section className={`results ${loading ? "is-refreshing" : ""}`}>
+      <div className="results-heading">
+        <div>
+          <span className="section-kicker">YOUR CURATED FREQUENCY</span>
+          <h2>
+            Films for feeling <em>{mood.label}</em> <span>{mood.icon}</span>
+          </h2>
+          <p>
+            {synthesizedQuery
+              ? synthesizedQuery
+              : sampleGenres.length
+              ? `Tuned toward ${sampleGenres.join(", ")} ${goalText}.`
+              : `Tuned ${goalText}.`}
+          </p>
+        </div>
+        <button className="refresh-button glass" onClick={onRefresh} disabled={loading}>
+          <span className={loading ? "spin" : ""}>↻</span>
+          {loading ? "Retuning…" : "Refresh the vibe"}
+        </button>
+      </div>
+
+      <div className="movie-grid">
+        {movies.map((movie, index) => (
+          <MovieCard
+            key={movie.tmdb_id || index}
+            movie={movie}
+            index={index}
+            onSelect={onSelectMovie}
+          />
+        ))}
+      </div>
     </section>
   );
 }
+
+export default MovieGrid;
