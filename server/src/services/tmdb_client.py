@@ -64,7 +64,10 @@ class TMDBClient:
                 return cached
 
         async with self._semaphore:
-            data = await self._get_with_retry(f"{self.base_url}/movie/{tmdb_id}")
+            data = await self._get_with_retry(
+                f"{self.base_url}/movie/{tmdb_id}",
+                params={"append_to_response": "external_ids"},
+            )
 
         if data is not None and cache is not None and cache_key is not None:
             # Movie metadata changes rarely; a long TTL keeps repeat lookups
@@ -73,12 +76,13 @@ class TMDBClient:
             await cache.set(cache_key, data, self.settings.tmdb_movie_cache_ttl_seconds)
         return data
 
-    async def _get_with_retry(self, url: str, max_retries: int = 2) -> dict | None:
+    async def _get_with_retry(self, url: str, params: dict | None = None, max_retries: int = 2) -> dict | None:
         delay = 0.4
         for attempt in range(max_retries + 1):
             try:
                 auth_headers, auth_params = tmdb_auth_for_request(self.settings.tmdb_credential)
-                response = await self._client.get(url, headers=auth_headers, params=auth_params)
+                query_params = {**auth_params, **(params or {})}
+                response = await self._client.get(url, headers=auth_headers, params=query_params)
             except httpx.TransportError as exc:
                 logger.warning("TMDB transport error (attempt %d/%d) for %s: %s", attempt + 1, max_retries + 1, url, exc)
             else:
@@ -115,6 +119,8 @@ class TMDBClient:
     @staticmethod
     def normalize_movie(raw: dict) -> dict:
         """Map a TMDB movie JSON object into the API's MovieRecommendation fields."""
+        external_ids = raw.get("external_ids") if isinstance(raw.get("external_ids"), dict) else {}
+        imdb_id = external_ids.get("imdb_id") if external_ids else None
         return {
             "tmdb_id": int(raw.get("id", 0)),
             "title": raw.get("title") or raw.get("name") or "Untitled",
@@ -124,4 +130,5 @@ class TMDBClient:
             "tagline": raw.get("tagline") or "",
             "vote_average": raw.get("vote_average"),
             "release_date": raw.get("release_date") or "",
+            "imdb_id": imdb_id,
         }

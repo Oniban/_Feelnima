@@ -12,7 +12,8 @@ export interface MovieRecommendation {
   tagline: string;
   vote_average?: number | null;
   release_date: string;
-  vibe_match_reason: string;
+  vibe_match_reason?: string | null;
+  imdb_id?: string | null;
 }
 
 export interface RecommendationResponse {

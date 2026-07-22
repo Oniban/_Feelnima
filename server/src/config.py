@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
     local_embedding_model_id: str = "BAAI/bge-base-en-v1.5"
     embedding_use_gpu: bool = False
+    vibe_reason_top_n: int = 9
 
     #  Ingestion (stage 1)
     tmdb_min_popularity: float = 10.0

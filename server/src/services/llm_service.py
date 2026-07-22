@@ -5,6 +5,7 @@ from typing import Optional
 
 import httpx
 
+from src.cache import CacheBackend
 from src.config import Settings
 from src.exceptions import UpstreamServiceError
 from src.logging_config import get_logger
@@ -48,10 +49,11 @@ _VIBE_REASONS_RESPONSE_SCHEMA = {
 _RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 
 class LLMService:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, cache_backend: Optional[CacheBackend] = None):
         if not settings.gemini_api_key:
             raise RuntimeError("GEMINI_API_KEY is required")
         self.settings = settings
+        self.cache_backend = cache_backend
         self.base_url = "https://generativelanguage.googleapis.com/v1beta"
         self._client = httpx.AsyncClient(timeout=30.0, headers=self._headers())
 
@@ -67,7 +69,8 @@ class LLMService:
                 system_instruction=(
                     "You are an expert cinematic prompt engineer. Transform raw movie "
                     "requests and detected emotional state into one dense paragraph for "
-                    "vector search. Output only the search string."
+                    "vector search. Output only the search string. "
+                    "Do not use emojis or decorative symbols in your output."
                 ),
                 input_text=(
                     f'USER INPUT: "{query}"\n'
@@ -98,7 +101,8 @@ class LLMService:
                     "user's query, their emotional state, and a list of candidate movies, "
                     "reorder the candidates from most to least relevant to what the user "
                     "actually wants right now. Every candidate id must appear exactly once "
-                    "in your answer — do not add, drop, or invent ids."
+                    "in your answer — do not add, drop, or invent ids. "
+                    "Do not use emojis or decorative symbols in your output."
                 ),
                 input_text=(
                     f'USER QUERY: "{query}"\n'
@@ -106,7 +110,7 @@ class LLMService:
                     f"CANDIDATES:\n{listing}"
                 ),
                 temperature=0.2,
-                max_output_tokens=200,
+                max_output_tokens=600,
                 response_schema=_RERANK_RESPONSE_SCHEMA,
             )
             data = _parse_json_response(raw)
@@ -148,7 +152,8 @@ class LLMService:
                     "You are an analytical movie concierge. For EACH movie listed, write "
                     "one direct, empathetic sentence explaining why it fits the user's "
                     "query and mood. Return exactly one entry per tmdb_id given — do not "
-                    "add, drop, or invent ids."
+                    "add, drop, or invent ids. "
+                    "Do not use emojis or decorative symbols in your output."
                 ),
                 input_text=(
                     f'USER QUERY: "{user_query}"\n'
@@ -198,6 +203,8 @@ class LLMService:
     async def _post_json_with_retry(self, path: str, payload: dict, max_retries: int = 3) -> dict:
         delay = 0.5
         last_error: Optional[BaseException] = None
+        last_status_code: Optional[int] = None
+        last_retry_after: float = 60.0
 
         for attempt in range(max_retries + 1):
             try:
@@ -211,6 +218,7 @@ class LLMService:
             else:
                 if response.status_code < 400:
                     return response.json()
+                last_status_code = response.status_code
                 if response.status_code not in _RETRYABLE_STATUS_CODES:
                     # Non-retryable client error (bad request, bad API key, etc.)
                     # — fail immediately rather than burning retry budget.
@@ -228,7 +236,9 @@ class LLMService:
                 retry_after_header = response.headers.get("retry-after")
                 if retry_after_header:
                     try:
-                        delay = max(delay, float(retry_after_header))
+                        parsed_delay = float(retry_after_header)
+                        last_retry_after = parsed_delay
+                        delay = max(delay, parsed_delay)
                     except ValueError:
                         pass
                 logger.warning(
@@ -239,6 +249,11 @@ class LLMService:
             if attempt < max_retries:
                 await asyncio.sleep(delay + random.uniform(0, delay * 0.5))
                 delay *= 2
+
+        if last_status_code == 429 and self.cache_backend is not None:
+            ttl = int(max(1.0, last_retry_after))
+            logger.warning("Gemini 429 rate limit encountered; writing circuit breaker flag for %ds", ttl)
+            await self.cache_backend.set("llm:gemini_rate_limited_until", "1", ttl)
 
         raise UpstreamServiceError(
             "Our AI service is temporarily unavailable. Please try again shortly.",

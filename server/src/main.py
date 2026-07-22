@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.cache import JSONCache, get_cache_backend, make_cache_key
 from src.config import get_settings
-from src.exceptions import NoResultsError, register_exception_handlers
+from src.exceptions import NoResultsError, RateLimitExceededError, register_exception_handlers
 from src.logging_config import get_logger, new_request_id, reset_request_id, set_request_id, setup_logging
 from src.rate_limiter import RateLimiter, RateLimitSettings
 from src.schemas import EmotionSignal, MovieRecommendation, RecommendationRequest, RecommendationResponse
@@ -41,7 +41,7 @@ rate_limiter = RateLimiter(
 
 @lru_cache
 def get_llm_service() -> LLMService:
-    return LLMService(settings)
+    return LLMService(settings, cache_backend=cache_backend)
 
 
 @lru_cache
@@ -147,6 +147,16 @@ async def recommend(
         logger.info("Recommendation cache hit")
         return RecommendationResponse(**cached)
 
+    # Check Gemini rate-limit circuit breaker
+    rate_limited_until = await cache_backend.get("llm:gemini_rate_limited_until")
+    if rate_limited_until is not None:
+        logger.warning("Gemini rate limit circuit breaker active; failing fast")
+        raise RateLimitExceededError(
+            public_message="We've hit our AI provider's free-tier limit — try again in about a minute.",
+            retry_after=60.0,
+            log_message="Circuit breaker active: Gemini rate limit flag set in cache",
+        )
+
     # --- Stage 2: mood + query enhancement ---
     emotion = request.emotion_signal or _NEUTRAL_EMOTION
     synthesized_query = await llm_service.synthesize_search_query(normalized_query, emotion)
@@ -155,7 +165,7 @@ async def recommend(
     query_vector = await embedding_service.embed_query(synthesized_query)
 
     # --- Stage 4: vector search ---
-    matches = await vector_db.search(query_vector, request.target_genre, limit=6)
+    matches = await vector_db.search(query_vector, request.target_genre, limit=50)
 
     tmdb_ids = [int(match["payload"].get("tmdb_id") or match["payload"].get("id") or 0) for match in matches]
     tmdb_ids = [movie_id for movie_id in tmdb_ids if movie_id]
@@ -185,16 +195,14 @@ async def recommend(
     order_index = {tmdb_id: position for position, tmdb_id in enumerate(reranked_ids)}
     candidates.sort(key=lambda c: order_index.get(c["tmdb_id"], len(reranked_ids)))
 
-    # --- Stage 6: Contextual justification (single batched Gemini call for all candidates) ---
-    reason_map = await llm_service.build_vibe_reasons(request.query, emotion, candidates)
+    # --- Stage 6: Contextual justification (single batched Gemini call for top N candidates) ---
+    top_candidates = candidates[: settings.vibe_reason_top_n]
+    reason_map = await llm_service.build_vibe_reasons(request.query, emotion, top_candidates)
 
     movies = [
         MovieRecommendation(
             **movie,
-            vibe_match_reason=reason_map.get(
-                movie["tmdb_id"],
-                f"\"{movie['title']}\" is a strong match for a {emotion.primary_emotion} mood tonight.",
-            ),
+            vibe_match_reason=reason_map.get(movie["tmdb_id"]),
         )
         for movie in candidates
     ]

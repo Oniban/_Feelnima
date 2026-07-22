@@ -20,7 +20,8 @@ class MovieRecommendation(BaseModel):
     tagline: str = ""
     vote_average: float | None = None
     release_date: str = ""
-    vibe_match_reason: str
+    vibe_match_reason: str | None = None
+    imdb_id: str | None = None
 
 class RecommendationResponse(BaseModel):
     synthesized_query: str

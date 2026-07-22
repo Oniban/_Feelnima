@@ -20,7 +20,9 @@ export function MovieCard({ movie, index, onSelect }: MovieCardProps) {
     ? new Date(movie.release_date).getFullYear()
     : "";
 
-  const imdbUrl = `https://www.imdb.com/find?q=${encodeURIComponent(movie.title)}`;
+  const imdbUrl = movie.imdb_id
+    ? `https://www.imdb.com/title/${movie.imdb_id}/`
+    : `https://www.imdb.com/find?q=${encodeURIComponent(movie.title)}`;
   const netflixUrl = `https://www.netflix.com/search?q=${encodeURIComponent(movie.title)}`;
   const ratingText = movie.vote_average ? movie.vote_average.toFixed(1) : "7.5";
 
@@ -40,9 +42,9 @@ export function MovieCard({ movie, index, onSelect }: MovieCardProps) {
       <div className="poster-link cursor-pointer">
         <img className="movie-poster" src={posterUrl} alt={movie.title} loading="lazy" />
         <div className="poster-sheen" />
-        <span className="rating">★ {ratingText}</span>
+        <span className="rating">{ratingText}</span>
         <span className="open-cue">
-          Watch Options <b>↗</b>
+          Watch Options
         </span>
       </div>
 
@@ -82,7 +84,7 @@ export function MovieCard({ movie, index, onSelect }: MovieCardProps) {
               }
             }}
           >
-            IMDb <span>↗</span>
+            IMDb
           </a>
           <a
             className="netflix-link"

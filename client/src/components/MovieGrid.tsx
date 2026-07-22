@@ -4,31 +4,23 @@ import { MovieRecommendation } from "@/utils/api";
 import MovieCard from "./MovieCard";
 import "./MovieGrid.css";
 
-const EMOTIONS: Record<string, { label: string; icon: string }> = {
-  sadness: { label: "a little low", icon: "☂" },
-  melancholic: { label: "a little low", icon: "☂" },
-  joy: { label: "bright & buoyant", icon: "☀" },
-  hopeful: { label: "bright & buoyant", icon: "☀" },
-  anger: { label: "charged up", icon: "ϟ" },
-  angry: { label: "charged up", icon: "ϟ" },
-  fear: { label: "on edge", icon: "◌" },
-  disgust: { label: "over it", icon: "〰" },
-  surprise: { label: "curious", icon: "✦" },
-  neutral: { label: "open to anything", icon: "○" },
-};
-
-const GOAL_COPY: Record<string, string> = {
-  lift: "to gently move the needle upward",
-  match: "to meet you exactly where you are",
-  escape: "to take you somewhere completely different",
+const EMOTIONS: Record<string, { label: string }> = {
+  sadness: { label: "a little low" },
+  melancholic: { label: "a little low" },
+  joy: { label: "bright & buoyant" },
+  hopeful: { label: "bright & buoyant" },
+  anger: { label: "charged up" },
+  angry: { label: "charged up" },
+  fear: { label: "on edge" },
+  disgust: { label: "over it" },
+  surprise: { label: "curious" },
+  neutral: { label: "open to anything" },
 };
 
 interface MovieGridProps {
   movies: MovieRecommendation[];
   emotion?: string;
-  goal?: string;
-  synthesizedQuery?: string;
-  loading?: boolean;
+  canRefresh?: boolean;
   onRefresh: () => void;
   onSelectMovie?: (movie: MovieRecommendation) => void;
 }
@@ -36,39 +28,26 @@ interface MovieGridProps {
 export function MovieGrid({
   movies,
   emotion = "neutral",
-  goal = "lift",
-  synthesizedQuery,
-  loading = false,
+  canRefresh = true,
   onRefresh,
   onSelectMovie,
 }: MovieGridProps) {
   const mood = EMOTIONS[emotion] || EMOTIONS.neutral;
-  const goalText = GOAL_COPY[goal] || GOAL_COPY.lift;
-
-  const sampleGenres = Array.from(
-    new Set(movies.flatMap((m) => m.genres || []))
-  ).slice(0, 3);
 
   return (
-    <section className={`results ${loading ? "is-refreshing" : ""}`}>
+    <section className="results">
       <div className="results-heading">
         <div>
           <span className="section-kicker">YOUR CURATED FREQUENCY</span>
           <h2>
-            Films for feeling <em>{mood.label}</em> <span>{mood.icon}</span>
+            Films for feeling <em>{mood.label}</em>
           </h2>
-          <p>
-            {synthesizedQuery
-              ? synthesizedQuery
-              : sampleGenres.length
-              ? `Tuned toward ${sampleGenres.join(", ")} ${goalText}.`
-              : `Tuned ${goalText}.`}
-          </p>
         </div>
-        <button className="refresh-button glass" onClick={onRefresh} disabled={loading}>
-          <span className={loading ? "spin" : ""}>↻</span>
-          {loading ? "Retuning…" : "Refresh the vibe"}
-        </button>
+        {canRefresh && (
+          <button className="refresh-button glass" onClick={onRefresh}>
+            Refresh the vibe
+          </button>
+        )}
       </div>
 
       <div className="movie-grid">

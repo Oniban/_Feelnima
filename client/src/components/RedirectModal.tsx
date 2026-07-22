@@ -39,7 +39,9 @@ export function RedirectModal({ movie, onClose }: RedirectModalProps) {
   };
 
   const handleImdbRedirect = () => {
-    const imdbUrl = `https://www.imdb.com/find?q=${encodeURIComponent(movie.title)}`;
+    const imdbUrl = movie.imdb_id
+      ? `https://www.imdb.com/title/${movie.imdb_id}/`
+      : `https://www.imdb.com/find?q=${encodeURIComponent(movie.title)}`;
     window.open(imdbUrl, "_blank", "noopener,noreferrer");
   };
 

@@ -14,11 +14,11 @@ import { useEmotion } from "@/hooks/useEmotion";
 export default function Home() {
   const { analyzeText } = useEmotion();
   const [movies, setMovies] = useState<MovieRecommendation[]>([]);
+  const [offset, setOffset] = useState(0);
   const [synthesized, setSynthesized] = useState("");
   const [emotion, setEmotion] = useState("neutral");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [lastForm, setLastForm] = useState<MoodFormData | null>(null);
   const [selectedMovie, setSelectedMovie] = useState<MovieRecommendation | null>(null);
 
   // Gemini / App Rate Limit Modal State
@@ -30,18 +30,15 @@ export default function Home() {
 
   const resultsRef = useRef<HTMLDivElement>(null);
 
-  async function getRecommendations(form: MoodFormData, isRefresh = false) {
+  async function getRecommendations(form: MoodFormData) {
     setLoading(true);
     setError("");
 
     try {
       const emotionSignal = await analyzeText(form.text);
-      const queryPayload = isRefresh
-        ? `${form.text} [Refresh:${Date.now()}]`
-        : form.text;
 
       const response = await fetchRecommendations({
-        query: queryPayload,
+        query: form.text,
         emotion_signal: emotionSignal,
         target_genre: form.genre,
       });
@@ -52,9 +49,9 @@ export default function Home() {
         "neutral";
 
       setMovies(response.results || []);
+      setOffset(0);
       setSynthesized(response.synthesized_query || "");
       setEmotion(detected);
-      setLastForm(form);
 
       // Scroll screen downwards on successful search
       if (response.results && response.results.length > 0) {
@@ -78,13 +75,17 @@ export default function Home() {
   }
 
   function handleSubmit(form: MoodFormData) {
-    getRecommendations(form, false);
+    getRecommendations(form);
   }
 
   function handleRefresh() {
-    if (!lastForm || loading) return;
-    getRecommendations(lastForm, true);
+    if (offset + 3 < movies.length) {
+      setOffset((prev) => prev + 3);
+    }
   }
+
+  const displayedMovies = movies.slice(offset, offset + 3);
+  const canRefresh = offset + 3 < movies.length;
 
   return (
     <AnimatedGradientBackground>
@@ -93,21 +94,8 @@ export default function Home() {
         <div className="noise" />
 
         <section className={`hero ${movies.length > 0 ? "has-results" : ""}`}>
-          <h1 className="hero-title">
-            <span
-              style={{
-                fontFamily: '"Playfair Display", Georgia, serif',
-                fontStyle: "italic",
-                fontWeight: 600,
-                color: "#f8f6ff",
-                display: "inline-block",
-                paddingRight: "0.15em",
-                overflow: "visible",
-              }}
-            >
-              Feel
-            </span>
-            <em>nima</em>
+          <h1 className="hero-title" style={{ color: "#ffffff", fontStyle: "normal", fontWeight: 700 }}>
+            Feelnima
           </h1>
 
           <BackgroundGradient containerClassName="w-full max-w-[780px]">
@@ -134,10 +122,9 @@ export default function Home() {
         <div ref={resultsRef} className="scroll-mt-10">
           {movies.length > 0 && (
             <MovieGrid
-              movies={movies}
+              movies={displayedMovies}
               emotion={emotion}
-              synthesizedQuery={synthesized}
-              loading={loading}
+              canRefresh={canRefresh}
               onRefresh={handleRefresh}
               onSelectMovie={(movie) => setSelectedMovie(movie)}
             />

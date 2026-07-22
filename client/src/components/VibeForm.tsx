@@ -18,9 +18,9 @@ export function VibeForm({ disabled, onSubmit }: VibeFormProps) {
   const maxLength = 1200;
 
   const intents = [
-    { label: "Lift me up", icon: "↗" },
-    { label: "Match my mood", icon: "≈" },
-    { label: "Take me elsewhere", icon: "✦" },
+    { label: "Lift me up" },
+    { label: "Match my mood" },
+    { label: "Take me elsewhere" },
   ];
 
   const energyLevels = ["Gentle", "Balanced", "Intense"];
@@ -103,7 +103,6 @@ export function VibeForm({ disabled, onSubmit }: VibeFormProps) {
                         : "text-slate-400 hover:text-slate-200 hover:bg-white/5"
                     }`}
                   >
-                    <span>{intent.icon}</span>
                     <span>{intent.label}</span>
                   </button>
                 );
