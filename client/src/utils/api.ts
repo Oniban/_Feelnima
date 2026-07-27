@@ -147,7 +147,7 @@ const LOCAL_MOVIE_DATABASE: Array<MovieRecommendation & { target_emotions: strin
     tmdb_id: 550,
     title: "Fight Club",
     overview: "A ticking-time-bomb insomniac and a slippery soap salesman channel primal male aggression into a shocking new form of therapy. Their concept catches on, with underground 'fight clubs' forming in every town, until an eccentric gets in the way and ignites an out-of-control spiral toward oblivion.",
-    genres: ["Drama"],
+    genres: ["Drama", "Thriller"],
     poster_path: "/pB8O2WwL_U72w0509659b85c18c.jpg",
     tagline: "Mischief. Mayhem. Soap.",
     vote_average: 8.4,
@@ -238,7 +238,55 @@ const LOCAL_MOVIE_DATABASE: Array<MovieRecommendation & { target_emotions: strin
     release_date: "1985-07-03",
     target_emotions: ["hopeful", "neutral"],
     vibe_match_reason: "Pure nostalgic comfort and energetic fun to lift your spirits immediately.",
-  }
+  },
+  {
+    tmdb_id: 155,
+    title: "The Dark Knight",
+    overview: "Batman raises the stakes in his war on crime. With the help of Lt. Jim Gordon and District Attorney Harvey Dent, Batman sets out to dismantle the remaining criminal organizations that plague the streets.",
+    genres: ["Action", "Crime", "Drama", "Thriller"],
+    poster_path: "/qJ2tW6WMUDux911r6m7haRef0WH.jpg",
+    tagline: "Welcome to a world without rules.",
+    vote_average: 8.5,
+    release_date: "2008-07-16",
+    target_emotions: ["angry", "fear"],
+    vibe_match_reason: "Gritty, chaotic adrenaline rush perfect for intense, vengeful, or dark moods.",
+  },
+  {
+    tmdb_id: 348,
+    title: "Alien",
+    overview: "During its return voyage, the commercial starship Nostromo intercepts a distress signal from a distant planet. When the crew investigates, they discover a deadly creature.",
+    genres: ["Horror", "Science Fiction"],
+    poster_path: "/vfrQk5IPloGg1v9Rzbh2EgrmVex.jpg",
+    tagline: "In space no one can hear you scream.",
+    vote_average: 8.1,
+    release_date: "1979-05-25",
+    target_emotions: ["fear"],
+    vibe_match_reason: "Claustrophobic sci-fi horror ideal for eerie, tense, and atmospheric thrill.",
+  },
+  {
+    tmdb_id: 313369,
+    title: "La La Land",
+    overview: "Mia, an aspiring actress, serves lattes to movie stars in between auditions and Sebastian, a dedicated jazz musician, plays in dingy bars. As success mounts they are faced with decisions that fray the fragile fabric of their love affair.",
+    genres: ["Comedy", "Drama", "Music", "Romance"],
+    poster_path: "/uDO8hOShvTfh2x8G9yoM9jFhM2.jpg",
+    tagline: "Here's to the fools who dream.",
+    vote_average: 7.9,
+    release_date: "2016-12-01",
+    target_emotions: ["melancholic", "hopeful"],
+    vibe_match_reason: "Vibrant musical passion filled with bittersweet romantic longing.",
+  },
+  {
+    tmdb_id: 244786,
+    title: "Whiplash",
+    overview: "Under the direction of a ruthless instructor, a talented young drummer will stop at nothing to achieve greatness, even if it means compromising his sanity.",
+    genres: ["Drama", "Music"],
+    poster_path: "/7fn624j5lj3xTmeOfFi3VyODm7j.jpg",
+    tagline: "The road to greatness can take you to the edge.",
+    vote_average: 8.4,
+    release_date: "2014-10-10",
+    target_emotions: ["angry", "hopeful"],
+    vibe_match_reason: "Relentless obsession and raw perfectionism matching high intensity emotion.",
+  },
 ];
 
 export async function fetchNormalModeRecommendations(input: {
@@ -251,23 +299,61 @@ export async function fetchNormalModeRecommendations(input: {
 
   const emotion = input.emotion_signal.primary_emotion || "neutral";
   const genreFilter = input.target_genre?.toLowerCase();
+  const queryWords = input.query
+    .toLowerCase()
+    .split(/\W+/)
+    .filter((w) => w.length >= 3);
 
-  let matches = LOCAL_MOVIE_DATABASE.filter((movie) => {
-    const emotionMatch = movie.target_emotions.includes(emotion) || emotion === "neutral";
-    const genreMatch = !genreFilter || movie.genres.some((g) => g.toLowerCase().includes(genreFilter));
-    return emotionMatch || genreMatch;
-  });
-
-  if (matches.length === 0) {
-    matches = LOCAL_MOVIE_DATABASE;
+  // Filter out movies by genre if a genre is specified
+  let candidateCorpus = LOCAL_MOVIE_DATABASE;
+  if (genreFilter) {
+    const genreFiltered = LOCAL_MOVIE_DATABASE.filter((movie) =>
+      movie.genres.some((g) => g.toLowerCase().includes(genreFilter)),
+    );
+    if (genreFiltered.length > 0) {
+      candidateCorpus = genreFiltered;
+    }
   }
 
-  // Shuffle slightly based on intensity to vary output
-  const sorted = [...matches].sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0));
+  // Calculate dynamic relevance score for each candidate movie
+  const scored = candidateCorpus.map((movie) => {
+    let score = 0;
+
+    // 1. Emotion signal matching
+    if (movie.target_emotions.includes(emotion)) {
+      score += 25;
+    } else if (emotion === "neutral") {
+      score += 10;
+    }
+
+    // 2. Keyword relevance matching across fields
+    const titleLower = movie.title.toLowerCase();
+    const overviewLower = movie.overview.toLowerCase();
+    const taglineLower = movie.tagline.toLowerCase();
+    const genresLower = movie.genres.join(" ").toLowerCase();
+
+    for (const word of queryWords) {
+      if (titleLower.includes(word)) score += 12;
+      if (overviewLower.includes(word)) score += 6;
+      if (taglineLower.includes(word)) score += 5;
+      if (genresLower.includes(word)) score += 8;
+    }
+
+    // 3. Rating weight
+    score += (movie.vote_average || 0) * 1.5;
+
+    return { movie, score };
+  });
+
+  // Sort by calculated score descending
+  scored.sort((a, b) => b.score - a.score);
+
+  const results = scored.map((s) => s.movie);
 
   return {
-    synthesized_query: `[Local ML Model] Filtered corpus for emotion: ${emotion.toUpperCase()} (Intensity: ${input.emotion_signal.intensity.toFixed(2)}) ${input.target_genre ? `| Genre: ${input.target_genre}` : ""}`,
+    synthesized_query: `[Local ML Engine] Filtered & scored corpus for emotion: ${emotion.toUpperCase()} (Intensity: ${input.emotion_signal.intensity.toFixed(2)}) ${input.target_genre ? `| Genre: ${input.target_genre}` : ""}`,
     detected_emotion: input.emotion_signal,
-    results: sorted,
+    results,
   };
 }
+

@@ -9,6 +9,7 @@ interface HeroAsciiProps {
   children?: React.ReactNode;
   onGetStarted?: () => void;
   onLearnMore?: () => void;
+  showVitruvianMan?: boolean;
 }
 
 export default function HeroAscii({
@@ -18,8 +19,11 @@ export default function HeroAscii({
   children,
   onGetStarted,
   onLearnMore,
+  showVitruvianMan = true,
 }: HeroAsciiProps) {
   useEffect(() => {
+    if (!showVitruvianMan) return;
+
     const embedScript = document.createElement('script');
     embedScript.type = 'text/javascript';
     embedScript.textContent = `
@@ -93,37 +97,28 @@ export default function HeroAscii({
       if (document.head.contains(embedScript)) document.head.removeChild(embedScript);
       if (document.head.contains(style)) document.head.removeChild(style);
     };
-  }, []);
+  }, [showVitruvianMan]);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-black text-white font-mono">
-      {/* Vitruvian man animation - hidden on mobile */}
-      <div className="absolute inset-0 w-full h-full hidden lg:block opacity-60 pointer-events-none">
-        <div 
-          data-us-project="whwOGlfJ5Rz2rHaEUgHl" 
-          style={{ width: '100%', height: '100%', minHeight: '100vh' }}
-        />
-      </div>
+      {/* Vitruvian man animation - hidden when showVitruvianMan is false or on mobile */}
+      {showVitruvianMan && (
+        <div className="absolute inset-0 w-full h-full hidden lg:block opacity-60 pointer-events-none">
+          <div 
+            data-us-project="whwOGlfJ5Rz2rHaEUgHl" 
+            style={{ width: '100%', height: '100%', minHeight: '100vh' }}
+          />
+        </div>
+      )}
 
       {/* Mobile stars background */}
       <div className="absolute inset-0 w-full h-full lg:hidden stars-bg pointer-events-none"></div>
 
-      {/* Top Header */}
+      {/* Top Header / Simple Navbar */}
       <div className="absolute top-0 left-0 right-0 z-20 border-b border-white/20 bg-black/70 backdrop-blur-md">
-        <div className="container mx-auto px-4 lg:px-8 py-3 lg:py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2 lg:gap-4">
-            <div className="font-mono text-white text-xl lg:text-2xl font-bold tracking-widest italic transform -skew-x-12">
-              FEELNIMA
-            </div>
-            <div className="h-3 lg:h-4 w-px bg-white/40"></div>
-            <span className="text-white/60 text-[8px] lg:text-[10px] font-mono tracking-widest">
-              V2.0 // ASCII-ML
-            </span>
-          </div>
-          
-          <div className="flex items-center gap-2 text-[10px] font-mono text-white/60">
-            <div className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-pulse"></div>
-            <span className="text-cyan-400 font-bold tracking-widest">SYS.ONLINE</span>
+        <div className="container mx-auto px-4 lg:px-8 py-3.5 flex items-center justify-between">
+          <div className="font-mono text-white text-xl lg:text-2xl font-bold tracking-widest">
+            FEELNIMA
           </div>
         </div>
       </div>
@@ -139,12 +134,6 @@ export default function HeroAscii({
         <div className="container mx-auto px-4 lg:px-12">
           {children ? children : (
             <div className="max-w-xl relative">
-              <div className="flex items-center gap-2 mb-3 opacity-60">
-                <div className="w-8 h-px bg-white"></div>
-                <span className="text-white text-[10px] font-mono tracking-wider">001 // SELECTION</span>
-                <div className="flex-1 h-px bg-white"></div>
-              </div>
-
               <div className="relative">
                 <div className="hidden lg:block absolute -left-3 top-0 bottom-0 w-1 dither-pattern opacity-40"></div>
                 <h1 className="text-3xl lg:text-5xl font-bold text-white mb-3 lg:mb-4 leading-tight font-mono tracking-wider">

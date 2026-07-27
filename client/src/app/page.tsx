@@ -15,7 +15,7 @@ import {
   ApiStatus,
 } from "@/utils/api";
 import { useEmotion } from "@/hooks/useEmotion";
-import { Sparkles, Cpu, AlertTriangle, CheckCircle2, ArrowLeft, ArrowRight, ShieldCheck, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight } from "lucide-react";
 
 export default function Home() {
   // Navigation / Active View State: 'landing' | 'normal' | 'rag'
@@ -136,73 +136,9 @@ export default function Home() {
         title="FEELNIMA AI"
         subtitle="EMOTION-DRIVEN MOVIE ENGINE"
         description="Select your preferred inference mode to discover films tailored to your emotional state."
+        showVitruvianMan={true}
       >
         <div className="max-w-xl lg:max-w-2xl w-full mr-auto font-mono text-white pt-2 pb-6">
-          {/* Diagnostics Bar */}
-          <div className="bg-black/90 border border-white/30 p-4 mb-6 relative shadow-2xl">
-            <span className="absolute top-0 left-0 w-2 h-2 border-t-2 border-l-2 border-cyan-400"></span>
-            <span className="absolute top-0 right-0 w-2 h-2 border-t-2 border-r-2 border-cyan-400"></span>
-            <span className="absolute bottom-0 left-0 w-2 h-2 border-b-2 border-l-2 border-cyan-400"></span>
-            <span className="absolute bottom-0 right-0 w-2 h-2 border-b-2 border-r-2 border-cyan-400"></span>
-
-            <div className="flex items-center justify-between border-b border-white/10 pb-2 mb-3">
-              <div className="flex items-center gap-2 text-xs">
-                <ShieldCheck size={14} className="text-cyan-400" />
-                <span className="font-bold text-white tracking-widest">SYSTEM DIAGNOSTICS CHECK</span>
-              </div>
-              <span className="text-[10px] text-white/50">STATUS: INITIALIZED</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              {/* Local ML Model Check */}
-              <div className="flex items-center justify-between bg-white/5 p-3 border border-white/10">
-                <div className="flex items-center gap-2">
-                  <Cpu size={16} className="text-emerald-400" />
-                  <div>
-                    <div className="font-bold text-white text-[11px]">LOCAL ML MODEL</div>
-                    <div className="text-[9px] text-white/50">{modelName}</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 text-emerald-400 font-bold text-[10px] bg-emerald-500/10 px-2 py-0.5 border border-emerald-500/20">
-                  <CheckCircle2 size={12} />
-                  <span>LOADED & READY</span>
-                </div>
-              </div>
-
-              {/* Gemini API / RAG Check */}
-              <div className="flex items-center justify-between bg-white/5 p-3 border border-white/10">
-                <div className="flex items-center gap-2">
-                  <Zap size={16} className={apiStatus.gemini_available ? "text-cyan-400" : "text-amber-400"} />
-                  <div>
-                    <div className="font-bold text-white text-[11px]">GEMINI AI RAG SERVICE</div>
-                    <div className="text-[9px] text-white/50">
-                      {statusChecking
-                        ? "Checking API Quota..."
-                        : apiStatus.gemini_available
-                        ? "Gemini 3.5 Flash Online"
-                        : apiStatus.is_rate_limited
-                        ? "Rate Limited / Quota Exhausted"
-                        : "API Unavailable / Offline"}
-                    </div>
-                  </div>
-                </div>
-                {statusChecking ? (
-                  <span className="text-[10px] text-white/50 animate-pulse">CHECKING...</span>
-                ) : apiStatus.gemini_available ? (
-                  <div className="flex items-center gap-1.5 text-cyan-400 font-bold text-[10px] bg-cyan-500/10 px-2 py-0.5 border border-cyan-500/20">
-                    <CheckCircle2 size={12} />
-                    <span>ACTIVE</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-amber-400 font-bold text-[10px] bg-amber-500/10 px-2 py-0.5 border border-amber-500/20">
-                    <AlertTriangle size={12} />
-                    <span>{apiStatus.is_rate_limited ? "RATE LIMITED" : "UNAVAILABLE"}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
           {/* Dual Mode Selector Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* NORMAL MODE CARD */}
@@ -213,8 +149,7 @@ export default function Home() {
               <span className="absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 border-white/60 group-hover:border-emerald-400 transition-colors"></span>
 
               <div>
-                <div className="flex items-center justify-between text-xs text-white/50 border-b border-white/10 pb-2 mb-4">
-                  <span className="text-emerald-400 font-bold">MODE 01</span>
+                <div className="flex items-center justify-end text-xs text-white/50 border-b border-white/10 pb-2 mb-4">
                   <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 border border-emerald-500/20">
                     ALWAYS AVAILABLE
                   </span>
@@ -266,8 +201,7 @@ export default function Home() {
               <span className="absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 border-white/60 group-hover:border-cyan-400 transition-colors"></span>
 
               <div>
-                <div className="flex items-center justify-between text-xs text-white/50 border-b border-white/10 pb-2 mb-4">
-                  <span className="text-cyan-400 font-bold">MODE 02</span>
+                <div className="flex items-center justify-end text-xs text-white/50 border-b border-white/10 pb-2 mb-4">
                   {apiStatus.gemini_available ? (
                     <span className="text-[10px] text-cyan-400 bg-cyan-500/10 px-2 py-0.5 border border-cyan-500/20">
                       SYSTEM READY
@@ -336,10 +270,10 @@ export default function Home() {
 
   // Render Movie Recommendation Workspace (Normal or RAG mode)
   return (
-    <HeroAscii>
+    <HeroAscii showVitruvianMan={false}>
       <div className="max-w-6xl mx-auto w-full pt-4 font-mono text-white">
         {/* Top Control Bar */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-black/90 border border-white/30 p-4 mb-6 relative">
+        <div className="flex items-center justify-between gap-4 bg-black/90 border border-white/30 p-4 mb-6 relative">
           <button
             onClick={() => setActiveView("landing")}
             className="flex items-center gap-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-mono text-white transition-colors"
@@ -347,20 +281,6 @@ export default function Home() {
             <ArrowLeft size={14} />
             <span>SWITCH INFERENCE MODE</span>
           </button>
-
-          <div className="flex items-center gap-3 text-xs">
-            <span className="text-white/50">ACTIVE MODE:</span>
-            <div
-              className={`flex items-center gap-2 px-3 py-1 font-bold text-xs border ${
-                activeView === "normal"
-                  ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-400"
-                  : "bg-cyan-500/10 border-cyan-500/40 text-cyan-400"
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full animate-ping bg-current"></span>
-              <span>{activeView === "normal" ? "NORMAL MODE (CLIENT ML)" : "RAG MODE (GEMINI AI)"}</span>
-            </div>
-          </div>
         </div>
 
         {/* Input Section */}
@@ -376,9 +296,13 @@ export default function Home() {
         {/* Loading Indicator */}
         {loading && movies.length === 0 && (
           <div className="py-16 text-center text-xs text-white/60 space-y-3 font-mono">
-            <div className="flex items-center justify-center gap-2 text-cyan-400">
-              <Sparkles className="w-5 h-5 animate-spin" />
-              <span className="font-bold tracking-widest">
+            <div className="flex items-center justify-center gap-3 text-cyan-400">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
+                <span className="w-2.5 h-2.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
+                <span className="w-2.5 h-2.5 bg-cyan-400 rounded-full animate-bounce"></span>
+              </div>
+              <span className="font-bold tracking-widest text-sm">
                 {activeView === "rag" ? "ANALYZING EMOTION & VECTOR SEARCH..." : "RUNNING CLIENT ML INFERENCE..."}
               </span>
             </div>

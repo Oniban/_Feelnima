@@ -84,8 +84,6 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
       {/* Top Status Indicator */}
       <div className="flex items-center justify-between text-[10px] text-white/50 border-b border-white/10 pb-2 mb-4">
         <div className="flex items-center gap-2">
-          <span className="text-white text-[10px]">001</span>
-          <span className="text-white/40">//</span>
           <span className="text-cyan-400 font-bold uppercase">
             {mode === "rag" ? "RAG NEURAL PIPELINE" : "LOCAL CLIENT-ML ENGINE"}
           </span>
@@ -179,8 +177,21 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
           disabled={!text.trim() || isLoading}
           className="flex items-center justify-center gap-3 px-6 py-2.5 bg-white text-black font-bold text-xs hover:bg-cyan-400 hover:text-black transition-all disabled:opacity-40 disabled:cursor-not-allowed group"
         >
-          <span>{isLoading ? "COMPUTING VIBE..." : "GENERATE RECOMMENDATIONS"}</span>
-          <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+          {isLoading ? (
+            <div className="flex items-center gap-2">
+              <span>COMPUTING VIBE</span>
+              <span className="flex gap-1 items-center">
+                <span className="w-1.5 h-1.5 bg-black rounded-full animate-bounce [animation-delay:-0.3s]"></span>
+                <span className="w-1.5 h-1.5 bg-black rounded-full animate-bounce [animation-delay:-0.15s]"></span>
+                <span className="w-1.5 h-1.5 bg-black rounded-full animate-bounce"></span>
+              </span>
+            </div>
+          ) : (
+            <>
+              <span>GENERATE RECOMMENDATIONS</span>
+              <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+            </>
+          )}
         </button>
       </div>
     </div>
