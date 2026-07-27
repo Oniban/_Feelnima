@@ -36,7 +36,11 @@ class VectorDB:
             )
 
         self.settings = settings
-        self.client = AsyncQdrantClient(url=settings.qdrant_host, api_key=settings.qdrant_api_key)
+        self.client = AsyncQdrantClient(
+            url=settings.qdrant_host,
+            api_key=settings.qdrant_api_key,
+            check_compatibility=False,
+        )
 
     async def aclose(self) -> None:
         await self.client.close()

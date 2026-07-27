@@ -51,141 +51,124 @@ export function RedirectModal({ movie, onClose }: RedirectModalProps) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-mono">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity"
+          className="fixed inset-0 bg-black/85 backdrop-blur-md transition-opacity"
         />
 
         {/* Modal Window */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.92, y: 20 }}
+          initial={{ opacity: 0, scale: 0.94, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.92, y: 20 }}
+          exit={{ opacity: 0, scale: 0.94, y: 15 }}
           transition={{ type: "spring", damping: 25, stiffness: 300 }}
-          className="relative z-10 w-full max-w-2xl overflow-hidden rounded-3xl border border-white/15 bg-[#0e121b]/95 shadow-2xl backdrop-blur-2xl text-slate-100"
+          className="relative z-10 w-full max-w-2xl overflow-hidden bg-black border border-white/30 shadow-2xl text-white p-6 sm:p-8"
         >
-          {/* Header Banner Background */}
-          <div className="relative h-48 sm:h-60 w-full overflow-hidden bg-slate-900">
-            {posterUrl ? (
-              <img
-                src={posterUrl}
-                alt={movie.title}
-                className="h-full w-full object-cover object-center blur-sm scale-110 opacity-40"
-              />
-            ) : (
-              <div className="h-full w-full bg-gradient-to-r from-purple-900 to-indigo-900 opacity-60" />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0e121b] via-[#0e121b]/60 to-transparent" />
+          {/* Corner Frame Accents */}
+          <div className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-cyan-400"></div>
+          <div className="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-cyan-400"></div>
+          <div className="absolute bottom-0 left-0 w-4 h-4 border-b-2 border-l-2 border-cyan-400"></div>
+          <div className="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-cyan-400"></div>
 
-            {/* Close Button */}
+          {/* Top Tech Header Bar */}
+          <div className="flex items-center justify-between border-b border-white/20 pb-3 mb-6">
+            <div className="flex items-center gap-2 text-xs text-white/70">
+              <span className="text-cyan-400 font-bold">SYSTEM.TARGET</span>
+              <span>//</span>
+              <span className="text-white/40">{movie.tmdb_id}</span>
+            </div>
             <button
               onClick={onClose}
-              className="absolute top-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-slate-300 hover:text-white hover:bg-black/80 backdrop-blur-md transition-all border border-white/10"
-              aria-label="Close modal"
+              className="p-1 text-white/60 hover:text-white border border-white/20 hover:border-white transition-colors"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
+          </div>
 
-            {/* Movie Title & Poster Badge inside Header */}
-            <div className="absolute bottom-4 left-6 right-6 flex items-end gap-5 z-10">
-              {posterUrl && (
-                <div className="h-28 w-20 sm:h-36 sm:w-24 flex-shrink-0 overflow-hidden rounded-xl border-2 border-white/20 shadow-xl">
-                  <img src={posterUrl} alt={movie.title} className="h-full w-full object-cover" />
-                </div>
-              )}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-400 uppercase tracking-wider mb-1">
-                  {movie.genres?.length ? movie.genres.slice(0, 3).join(" • ") : "Movie"}
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-white truncate leading-tight">
-                  {movie.title}
-                </h2>
-                <div className="flex items-center gap-4 text-xs font-medium text-slate-300 mt-1.5">
-                  {releaseYear && (
-                    <span className="flex items-center gap-1">
-                      <Calendar size={13} className="text-purple-400" />
-                      {releaseYear}
-                    </span>
-                  )}
-                  {movie.vote_average ? (
-                    <span className="flex items-center gap-1 font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full">
-                      <Star size={13} className="fill-amber-400 text-amber-400" />
-                      {movie.vote_average.toFixed(1)} / 10
-                    </span>
-                  ) : null}
-                </div>
+          {/* Movie Details Header */}
+          <div className="flex flex-col sm:flex-row gap-6 mb-6">
+            {posterUrl && (
+              <div className="w-32 h-48 flex-shrink-0 border border-white/20 overflow-hidden bg-white/5">
+                <img src={posterUrl} alt={movie.title} className="w-full h-full object-cover" />
               </div>
+            )}
+            <div className="flex-1">
+              <div className="flex items-center gap-2 text-xs text-cyan-400 mb-2">
+                <span>{movie.genres?.join(" · ") || "Film"}</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-wider mb-3 leading-tight">
+                {movie.title}
+              </h2>
+              <div className="flex items-center gap-4 text-xs text-white/60 mb-4">
+                {releaseYear && (
+                  <span className="flex items-center gap-1">
+                    <Calendar size={13} className="text-cyan-400" />
+                    {releaseYear}
+                  </span>
+                )}
+                {movie.vote_average && (
+                  <span className="flex items-center gap-1 text-yellow-300 font-bold border border-white/20 px-2 py-0.5">
+                    <Star size={13} className="fill-yellow-400 stroke-yellow-400" />
+                    {movie.vote_average.toFixed(1)} / 10
+                  </span>
+                )}
+              </div>
+              {movie.tagline && (
+                <p className="text-xs text-white/70 italic border-l-2 border-cyan-400 pl-3">
+                  "{movie.tagline}"
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Modal Content Body */}
-          <div className="p-6 space-y-5">
-            {/* Tagline */}
-            {movie.tagline && (
-              <p className="text-sm italic text-purple-300/90 font-serif border-l-2 border-purple-500/50 pl-3">
-                "{movie.tagline}"
-              </p>
-            )}
-
-            {/* Vibe Match Reason */}
-            {movie.vibe_match_reason && (
-              <div className="rounded-2xl border border-purple-500/20 bg-purple-950/20 p-4 backdrop-blur-sm">
-                <div className="flex items-center gap-2 text-xs font-bold text-purple-300 uppercase tracking-wider mb-1">
-                  <Sparkles size={14} className="text-purple-400" />
-                  Why this fits your mood
-                </div>
-                <p className="text-sm text-slate-200 leading-relaxed font-sans">
-                  {movie.vibe_match_reason}
-                </p>
+          {/* Vibe Match Reason */}
+          {movie.vibe_match_reason && (
+            <div className="bg-white/5 border border-cyan-400/40 p-4 mb-6 text-xs leading-relaxed">
+              <div className="flex items-center gap-2 text-cyan-400 font-bold uppercase tracking-wider mb-1.5">
+                <Sparkles size={14} />
+                MATCH JUSTIFICATION
               </div>
-            )}
-
-            {/* Overview */}
-            {movie.overview && (
-              <div className="space-y-1">
-                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Synopsis</h4>
-                <p className="text-sm text-slate-300 leading-relaxed line-clamp-4">
-                  {movie.overview}
-                </p>
-              </div>
-            )}
-
-            {/* Redirect Action Section */}
-            <div className="pt-3 border-t border-white/10">
-              <p className="text-center text-xs font-semibold text-slate-400 mb-4">
-                Where would you like to watch or view details for <span className="text-white font-bold">{movie.title}</span>?
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Netflix Button */}
-                <button
-                  onClick={handleNetflixRedirect}
-                  className="group relative flex items-center justify-center gap-3 py-3.5 px-4 rounded-2xl bg-red-600/90 hover:bg-red-600 text-white font-bold text-sm shadow-lg shadow-red-900/30 hover:shadow-red-900/50 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 border border-red-500/30"
-                >
-                  <PlayCircle size={18} className="text-white fill-white/20 group-hover:scale-110 transition-transform" />
-                  <span>Watch on Netflix</span>
-                  <ExternalLink size={14} className="opacity-70 group-hover:opacity-100 transition-opacity ml-auto" />
-                </button>
-
-                {/* IMDb Button */}
-                <button
-                  onClick={handleImdbRedirect}
-                  className="group relative flex items-center justify-center gap-3 py-3.5 px-4 rounded-2xl bg-amber-500/90 hover:bg-amber-500 text-black font-bold text-sm shadow-lg shadow-amber-900/20 hover:shadow-amber-900/40 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 border border-amber-400/40"
-                >
-                  <Film size={18} className="text-black group-hover:scale-110 transition-transform" />
-                  <span>View on IMDb</span>
-                  <ExternalLink size={14} className="opacity-70 group-hover:opacity-100 transition-opacity ml-auto" />
-                </button>
-              </div>
+              <p className="text-white/90 font-sans italic">{movie.vibe_match_reason}</p>
             </div>
+          )}
+
+          {/* Overview */}
+          {movie.overview && (
+            <div className="mb-6 text-xs text-white/70 leading-relaxed font-sans border-b border-white/10 pb-4">
+              <h4 className="font-mono text-white/50 uppercase tracking-widest text-[10px] mb-1">SYNPOSIS</h4>
+              <p className="line-clamp-3">{movie.overview}</p>
+            </div>
+          )}
+
+          {/* Actions */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <button
+              onClick={handleNetflixRedirect}
+              className="flex items-center justify-center gap-2 py-3 px-4 bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs border border-red-500 transition-all group"
+            >
+              <PlayCircle size={16} />
+              <span>SEARCH ON NETFLIX</span>
+              <ExternalLink size={12} className="opacity-70 group-hover:opacity-100 ml-auto" />
+            </button>
+
+            <button
+              onClick={handleImdbRedirect}
+              className="flex items-center justify-center gap-2 py-3 px-4 bg-yellow-500/90 hover:bg-yellow-500 text-black font-bold text-xs border border-yellow-400 transition-all group"
+            >
+              <Film size={16} />
+              <span>VIEW ON IMDB</span>
+              <ExternalLink size={12} className="opacity-70 group-hover:opacity-100 ml-auto" />
+            </button>
           </div>
         </motion.div>
       </div>
     </AnimatePresence>
   );
 }
+
+export default RedirectModal;

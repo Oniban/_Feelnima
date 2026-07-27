@@ -2,45 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
-@import "./App.css";
-
 :root {
   color-scheme: dark;
-  --font-inter: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-playfair: 'Playfair Display', Georgia, serif;
 }
 
 * {
   box-sizing: border-box;
 }
 
-body {
+html, body {
   margin: 0;
   padding: 0;
-  background:
-    radial-gradient(ellipse 80% 60% at 20% 10%, rgba(139, 92, 246, 0.28) 0%, transparent 55%),
-    radial-gradient(ellipse 70% 50% at 80% 5%, rgba(236, 72, 153, 0.22) 0%, transparent 50%),
-    radial-gradient(ellipse 90% 70% at 50% 100%, rgba(99, 102, 241, 0.18) 0%, transparent 55%),
-    #07090e;
-  color: #f8fafc;
-  font-family: var(--font-inter);
+  background-color: #000000;
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   overflow-x: hidden;
 }
 
 /* Custom scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #07090e;
+  background: #000000;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 4px;
+  background: #333333;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #555555;
 }

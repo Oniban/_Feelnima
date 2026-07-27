@@ -8,6 +8,14 @@ const nextConfig = {
         source: "/api/recommend",
         destination: `${backend}/api/recommend`,
       },
+      {
+        source: "/api/status",
+        destination: `${backend}/api/status`,
+      },
+      {
+        source: "/health",
+        destination: `${backend}/health`,
+      },
     ];
   },
 };

@@ -120,6 +120,22 @@ async def health() -> dict:
     }
 
 
+@app.get("/api/status")
+async def status() -> dict:
+    rate_limited_until = await cache_backend.get("llm:gemini_rate_limited_until")
+    is_rate_limited = rate_limited_until is not None
+    gemini_configured = bool(settings.gemini_api_key)
+    return {
+        "gemini_available": gemini_configured and not is_rate_limited,
+        "is_rate_limited": is_rate_limited,
+        "rate_limited_until": rate_limited_until,
+        "gemini_configured": gemini_configured,
+        "qdrant_configured": bool(settings.qdrant_host and settings.qdrant_api_key),
+        "tmdb_configured": bool(settings.tmdb_credential),
+    }
+
+
+
 @app.post(
     "/api/recommend",
     response_model=RecommendationResponse,
