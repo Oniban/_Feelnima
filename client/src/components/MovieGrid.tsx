@@ -29,13 +29,6 @@ export function MovieGrid({
       {/* Header Bar */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/20 pb-4 mb-8">
         <div>
-          <div className="flex items-center gap-2 text-xs text-white/50 mb-1">
-            <span className="text-cyan-400 font-bold">002 // RESULTS</span>
-            <span>-</span>
-            <span className="uppercase text-white/80">
-              DETECTION: {emotion.toUpperCase()} MOOD
-            </span>
-          </div>
           <h2 className="text-xl md:text-3xl font-bold tracking-wider text-white">
             CURATED SELECTION
             <span className="text-cyan-400 text-sm md:text-base font-normal block md:inline md:ml-3">
@@ -55,12 +48,12 @@ export function MovieGrid({
         )}
       </div>
 
-      {/* Synthesized Search Query Banner (RAG mode) */}
-      {synthesizedQuery && (
+      {/* Synthesized Search Query Banner (RAG mode only) */}
+      {mode === "rag" && synthesizedQuery && (
         <div className="mb-8 p-4 bg-white/5 border border-white/20 text-xs leading-relaxed">
           <div className="flex items-center gap-2 text-cyan-400 font-bold uppercase tracking-widest text-[10px] mb-1">
             <Sparkles size={13} />
-            {mode === "rag" ? "GEMINI SYNTHESIZED NEURAL PROMPT" : "LOCAL EMOTION FILTER SUMMARY"}
+            GEMINI SYNTHESIZED NEURAL PROMPT
           </div>
           <p className="text-white/80 font-sans italic">{synthesizedQuery}</p>
         </div>
