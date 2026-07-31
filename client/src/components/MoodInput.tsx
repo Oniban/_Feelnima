@@ -74,7 +74,7 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
   }
 
   return (
-    <div className="w-full bg-black/90 border border-white/30 p-4 sm:p-6 font-mono text-white relative shadow-2xl">
+    <div className="relative w-full p-4 font-mono text-white border shadow-2xl bg-black/90 border-white/30 sm:p-6">
       {/* Technical Corner Framing */}
       <span className="absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 border-white/60"></span>
       <span className="absolute top-0 right-0 w-3 h-3 border-t-2 border-r-2 border-white/60"></span>
@@ -84,8 +84,8 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
       {/* Top Status Indicator */}
       <div className="flex items-center justify-between text-[10px] text-white/50 border-b border-white/10 pb-2 mb-4">
         <div className="flex items-center gap-2">
-          <span className="text-cyan-400 font-bold uppercase">
-            {mode === "rag" ? "RAG NEURAL PIPELINE" : "LOCAL CLIENT-ML ENGINE"}
+          <span className="font-bold uppercase text-cyan-400">
+            {mode === "rag" ? "RAG ENGINE" : "LOCAL ML ENGINE"}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -96,7 +96,7 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
       </div>
 
       {/* Textarea Prompt Input */}
-      <div className="relative mb-4 bg-white/5 border border-white/20 focus-within:border-cyan-400 transition-colors">
+      <div className="relative mb-4 transition-colors border bg-white/5 border-white/20 focus-within:border-cyan-400">
         <textarea
           id="mood"
           placeholder="Enter your current mood, desired vibe, or cinematic theme (e.g. 'rainy solitary night searching for mystery')..."
@@ -106,13 +106,13 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
           maxLength={1200}
           disabled={isLoading}
           rows={4}
-          className="w-full bg-transparent p-4 text-xs sm:text-sm text-white placeholder-white/40 focus:outline-none resize-none leading-relaxed font-mono"
+          className="w-full p-4 font-mono text-xs leading-relaxed text-white bg-transparent resize-none sm:text-sm placeholder-white/40 focus:outline-none"
         />
       </div>
 
       {/* Quick Prompts */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        <span className="text-[10px] text-white/40 flex items-center gap-1 py-1">
+      <div className="flex flex-col items-stretch gap-2 mb-4 sm:flex-row sm:flex-wrap sm:items-center">
+        <span className="text-[10px] text-white/40 flex items-center gap-1 py-1 sm:w-auto">
           <Sparkles size={11} className="text-cyan-400" /> SUGGESTIONS:
         </span>
         {PRESET_PROMPTS.map((preset, idx) => (
@@ -120,15 +120,15 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
             key={idx}
             type="button"
             onClick={() => setText(preset)}
-            className="text-[10px] text-white/70 bg-white/5 hover:bg-white/15 border border-white/15 px-2.5 py-1 transition-colors text-left truncate max-w-[240px]"
+            className="w-full text-[10px] text-white/70 bg-white/5 hover:bg-white/15 border border-white/15 px-2.5 py-1 transition-colors text-left truncate sm:w-auto sm:max-w-[240px]"
           >
-            "{preset}"
+            &quot;{preset}&quot;
           </button>
         ))}
       </div>
 
       {/* Action Controls Row */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-white/10">
+      <div className="flex flex-col items-stretch justify-between gap-3 pt-2 border-t sm:flex-row sm:items-center border-white/10">
         {/* Genre Selector */}
         <div className="relative" ref={dropdownRef}>
           <button
@@ -143,7 +143,7 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
           </button>
 
           {isGenreOpen && (
-            <div className="absolute left-0 bottom-full mb-2 w-64 max-h-60 overflow-y-auto bg-black border border-white/40 z-50 p-2 shadow-2xl">
+            <div className="absolute left-0 z-50 w-64 p-2 mb-2 overflow-y-auto bg-black border shadow-2xl bottom-full max-h-60 border-white/40">
               <div className="text-[9px] text-white/40 uppercase tracking-widest px-2 py-1 border-b border-white/10 mb-1">
                 SELECT GENRE
               </div>
@@ -153,9 +153,8 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
                   <button
                     key={g}
                     type="button"
-                    className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left hover:bg-white hover:text-black transition-colors ${
-                      isSelected ? "bg-cyan-400/20 text-cyan-300 font-bold" : "text-white/80"
-                    }`}
+                    className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left hover:bg-white hover:text-black transition-colors ${isSelected ? "bg-cyan-400/20 text-cyan-300 font-bold" : "text-white/80"
+                      }`}
                     onClick={() => {
                       setSelectedGenre(g);
                       setIsGenreOpen(false);
@@ -180,7 +179,7 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
           {isLoading ? (
             <div className="flex items-center gap-2">
               <span>COMPUTING VIBE</span>
-              <span className="flex gap-1 items-center">
+              <span className="flex items-center gap-1">
                 <span className="w-1.5 h-1.5 bg-black rounded-full animate-bounce [animation-delay:-0.3s]"></span>
                 <span className="w-1.5 h-1.5 bg-black rounded-full animate-bounce [animation-delay:-0.15s]"></span>
                 <span className="w-1.5 h-1.5 bg-black rounded-full animate-bounce"></span>
@@ -189,7 +188,7 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
           ) : (
             <>
               <span>GENERATE RECOMMENDATIONS</span>
-              <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+              <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
             </>
           )}
         </button>

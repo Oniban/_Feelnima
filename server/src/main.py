@@ -38,6 +38,8 @@ rate_limiter = RateLimiter(
     ),
 )
 
+GLOBAL_RAG_BUDGET_KEY = "ratelimit:global:rag_budget"
+
 
 @lru_cache
 def get_llm_service() -> LLMService:
@@ -108,6 +110,39 @@ async def rate_limit_dependency(request: Request):
         slot.release()
 
 
+async def enforce_global_rag_budget() -> None:
+    cooldown_seconds = settings.global_rag_cooldown_seconds
+    if cooldown_seconds <= 0:
+        return
+
+    now = time.time()
+    allowed_at = now + cooldown_seconds
+    acquired = await cache_backend.set_if_absent(
+        GLOBAL_RAG_BUDGET_KEY,
+        str(allowed_at),
+        cooldown_seconds,
+    )
+    if acquired:
+        return
+
+    raw_allowed_at = await cache_backend.get(GLOBAL_RAG_BUDGET_KEY)
+    retry_after = cooldown_seconds
+    if raw_allowed_at is not None:
+        try:
+            retry_after = max(1, round(float(raw_allowed_at) - now))
+        except ValueError:
+            retry_after = cooldown_seconds
+
+    raise RateLimitExceededError(
+        public_message=(
+            "RAG Mode is cooling down to protect the shared Gemini free-tier budget. "
+            f"Please try again in about {retry_after}s."
+        ),
+        retry_after=retry_after,
+        log_message=f"global RAG budget active; retry_after={retry_after}s",
+    )
+
+
 @app.get("/health")
 async def health() -> dict:
     return {
@@ -124,11 +159,19 @@ async def health() -> dict:
 async def status() -> dict:
     rate_limited_until = await cache_backend.get("llm:gemini_rate_limited_until")
     is_rate_limited = rate_limited_until is not None
+    global_rag_allowed_at = await cache_backend.get(GLOBAL_RAG_BUDGET_KEY)
+    global_rag_retry_after = None
+    if global_rag_allowed_at is not None:
+        try:
+            global_rag_retry_after = max(1, round(float(global_rag_allowed_at) - time.time()))
+        except ValueError:
+            global_rag_retry_after = settings.global_rag_cooldown_seconds
     gemini_configured = bool(settings.gemini_api_key)
     return {
-        "gemini_available": gemini_configured and not is_rate_limited,
+        "gemini_available": gemini_configured and not is_rate_limited and global_rag_retry_after is None,
         "is_rate_limited": is_rate_limited,
         "rate_limited_until": rate_limited_until,
+        "global_rag_retry_after": global_rag_retry_after,
         "gemini_configured": gemini_configured,
         "qdrant_configured": bool(settings.qdrant_host and settings.qdrant_api_key),
         "tmdb_configured": bool(settings.tmdb_credential),
@@ -172,6 +215,8 @@ async def recommend(
             retry_after=60.0,
             log_message="Circuit breaker active: Gemini rate limit flag set in cache",
         )
+
+    await enforce_global_rag_budget()
 
     # --- Stage 2: mood + query enhancement ---
     emotion = request.emotion_signal or _NEUTRAL_EMOTION

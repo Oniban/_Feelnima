@@ -8,9 +8,10 @@ import { motion, AnimatePresence } from "framer-motion";
 interface RedirectModalProps {
   movie: MovieRecommendation | null;
   onClose: () => void;
+  mode?: "normal" | "rag";
 }
 
-export function RedirectModal({ movie, onClose }: RedirectModalProps) {
+export function RedirectModal({ movie, onClose, mode = "rag" }: RedirectModalProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -77,10 +78,8 @@ export function RedirectModal({ movie, onClose }: RedirectModalProps) {
 
           {/* Top Tech Header Bar */}
           <div className="flex items-center justify-between border-b border-white/20 pb-3 mb-6">
-            <div className="flex items-center gap-2 text-xs text-white/70">
-              <span className="text-cyan-400 font-bold">SYSTEM.TARGET</span>
-              <span>//</span>
-              <span className="text-white/40">{movie.tmdb_id}</span>
+            <div className="text-xs text-white/70 font-bold tracking-widest uppercase">
+              MOVIE DETAILS
             </div>
             <button
               onClick={onClose}
@@ -94,7 +93,14 @@ export function RedirectModal({ movie, onClose }: RedirectModalProps) {
           <div className="flex flex-col sm:flex-row gap-6 mb-6">
             {posterUrl && (
               <div className="w-32 h-48 flex-shrink-0 border border-white/20 overflow-hidden bg-white/5">
-                <img src={posterUrl} alt={movie.title} className="w-full h-full object-cover" />
+                <img
+                  src={posterUrl}
+                  alt={movie.title}
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=500&q=80";
+                  }}
+                  className="w-full h-full object-cover"
+                />
               </div>
             )}
             <div className="flex-1">
@@ -120,14 +126,14 @@ export function RedirectModal({ movie, onClose }: RedirectModalProps) {
               </div>
               {movie.tagline && (
                 <p className="text-xs text-white/70 italic border-l-2 border-cyan-400 pl-3">
-                  "{movie.tagline}"
+                  &quot;{movie.tagline}&quot;
                 </p>
               )}
             </div>
           </div>
 
           {/* Vibe Match Reason */}
-          {movie.vibe_match_reason && (
+          {mode === "rag" && movie.vibe_match_reason && (
             <div className="bg-white/5 border border-cyan-400/40 p-4 mb-6 text-xs leading-relaxed">
               <div className="flex items-center gap-2 text-cyan-400 font-bold uppercase tracking-wider mb-1.5">
                 <Sparkles size={14} />

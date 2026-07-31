@@ -37,7 +37,7 @@ export function MovieGrid({
           </h2>
         </div>
 
-        {canRefresh && (
+        {canRefresh ? (
           <button
             onClick={onRefresh}
             className="flex items-center justify-center gap-2 px-4 py-2 bg-transparent border border-white/30 hover:border-white text-white text-xs font-mono transition-colors group"
@@ -45,6 +45,10 @@ export function MovieGrid({
             <RefreshCw size={14} className="group-hover:rotate-180 transition-transform duration-500 text-cyan-400" />
             <span>CYCLE NEXT VIBE</span>
           </button>
+        ) : (
+          <div className="text-[11px] text-white/50 border border-white/10 px-3 py-1.5 bg-white/5">
+            NO MORE RECOMMENDATIONS AVAILABLE
+          </div>
         )}
       </div>
 
@@ -53,7 +57,7 @@ export function MovieGrid({
         <div className="mb-8 p-4 bg-white/5 border border-white/20 text-xs leading-relaxed">
           <div className="flex items-center gap-2 text-cyan-400 font-bold uppercase tracking-widest text-[10px] mb-1">
             <Sparkles size={13} />
-            GEMINI SYNTHESIZED NEURAL PROMPT
+            Why Gemini chose these movies
           </div>
           <p className="text-white/80 font-sans italic">{synthesizedQuery}</p>
         </div>

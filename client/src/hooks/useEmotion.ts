@@ -18,22 +18,24 @@ const EMOTION_LEXICON: Record<string, string[]> = {
   melancholic: [
     "sad", "sadness", "lonely", "rain", "rainy", "slow", "somber", "grief", "quiet", "solitude",
     "nostalgic", "tear", "crying", "lost", "heartbreak", "depressed", "heavy", "gloom", "melancholy",
-    "blue", "down", "miserable", "sorrow", "wistful", "bittersweet", "lonely", "empty",
+    "blue", "down", "miserable", "sorrow", "wistful", "bittersweet", "empty", "bored", "tired",
+    "exhausted", "college", "classes", "homework", "exam", "stress", "alone", "miss", "grieving",
   ],
   fear: [
     "dark", "scary", "fear", "tense", "thriller", "mystery", "danger", "haunted", "spooky",
     "creepy", "monsters", "horror", "nightmare", "chilling", "blood", "suspense", "dread", "afraid",
-    "terrified", "anxious", "paranoid", "unsettling", "eerie",
+    "terrified", "anxious", "paranoid", "unsettling", "eerie", "ghost", "demon", "murder",
   ],
   hopeful: [
     "hope", "warm", "uplifting", "kind", "gentle", "funny", "happy", "comfort", "joy",
     "peace", "healing", "sweet", "light", "bright", "cheerful", "cozy", "wholesome", "inspiring",
-    "optimistic", "heartwarming", "delightful", "excited", "love", "loving",
+    "optimistic", "heartwarming", "delightful", "excited", "love", "loving", "chill", "chilling",
+    "free", "relax", "relaxing", "vacation", "weekend", "smile", "laugh", "fun", "adventure",
   ],
   angry: [
     "angry", "rage", "revenge", "furious", "betrayal", "violent", "fight", "war",
     "action", "chaos", "destruction", "explosive", "rebellion", "bloodthirst", "mad", "frustrated",
-    "vengeance", "hate", "bitter",
+    "vengeance", "hate", "bitter", "annoyed", "pissed", "strike",
   ],
 };
 

@@ -15,6 +15,7 @@ logger = get_logger(__name__)
 class CacheBackend(Protocol):
     async def get(self, key: str) -> Optional[str]: ...
     async def set(self, key: str, value: str, ttl_seconds: int) -> None: ...
+    async def set_if_absent(self, key: str, value: str, ttl_seconds: int) -> bool: ...
     async def delete(self, key: str) -> None: ...
 
 
@@ -46,6 +47,21 @@ class InMemoryTTLCache:
         elif len(self._store) >= self._max_entries:
             self._store.popitem(last=False)  # evict least-recently-used
         self._store[key] = (time.monotonic() + ttl_seconds, value)
+
+    # Atomically store a value only when the key does not already exist.
+    async def set_if_absent(self, key: str, value: str, ttl_seconds: int) -> bool:
+        entry = self._store.get(key)
+        if entry is not None:
+            expires_at, _ = entry
+            if expires_at < time.monotonic():
+                del self._store[key]
+            else:
+                self._store.move_to_end(key)
+                return False
+        if len(self._store) >= self._max_entries:
+            self._store.popitem(last=False)
+        self._store[key] = (time.monotonic() + ttl_seconds, value)
+        return True
 
     # Remove a key if present (no-op if missing).
     async def delete(self, key: str) -> None:
@@ -89,6 +105,14 @@ class RedisCache:
             await self._client.set(key, value, ex=ttl_seconds)
         except Exception:
             logger.warning("Redis SET failed for key=%s; continuing without caching", key, exc_info=True)
+
+    # Atomically store a value only when the key does not already exist.
+    async def set_if_absent(self, key: str, value: str, ttl_seconds: int) -> bool:
+        try:
+            return bool(await self._client.set(key, value, ex=ttl_seconds, nx=True))
+        except Exception:
+            logger.warning("Redis SET NX failed for key=%s", key, exc_info=True)
+            return False
 
     # Delete a key from Redis; logs and swallows any backend error instead of raising.
     async def delete(self, key: str) -> None:

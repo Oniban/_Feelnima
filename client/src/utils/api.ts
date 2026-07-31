@@ -28,6 +28,7 @@ export interface ApiStatus {
   gemini_available: boolean;
   is_rate_limited: boolean;
   rate_limited_until?: number | null;
+  global_rag_retry_after?: number | null;
   gemini_configured: boolean;
   qdrant_configured: boolean;
   tmdb_configured: boolean;
@@ -119,18 +120,25 @@ export async function fetchRecommendations(input: {
   return response.json() as Promise<RecommendationResponse>;
 }
 
-const STOP_WORDS = new Set([
-  "the", "and", "for", "are", "but", "not", "you", "all", "can", "had", "her", "was",
-  "one", "our", "out", "day", "get", "has", "him", "his", "how", "its", "may", "new",
-  "now", "old", "see", "way", "who", "did", "let", "say", "she", "too", "use", "with",
-  "feel", "feeling", "want", "need", "like", "just", "very", "really", "movie", "film",
+const COMMON_STOP_WORDS = new Set([
+  "the", "is", "a", "an", "and", "or", "in", "on", "at", "to", "for", "of", "with",
+  "this", "that", "it", "my", "your", "his", "her", "their", "movie", "film", "recommend",
 ]);
 
 function tokenize(text: string): string[] {
   return text
     .toLowerCase()
     .split(/\W+/)
-    .filter((word) => word.length >= 3 && !STOP_WORDS.has(word));
+    .filter((word) => word.length >= 2 && !COMMON_STOP_WORDS.has(word));
+}
+
+function stringHash(str: string): number {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash << 5) - hash + str.charCodeAt(i);
+    hash |= 0;
+  }
+  return Math.abs(hash);
 }
 
 function scoreMovie(
@@ -139,15 +147,16 @@ function scoreMovie(
   intensity: number,
   queryWords: string[],
   genreFilter?: string,
+  queryString = "",
 ): number {
   let score = 0;
 
   if (movie.target_emotions.includes(emotion)) {
-    score += 30 * intensity;
+    score += 35 * intensity;
   } else if (emotion === "neutral") {
-    score += 8;
+    score += 10;
   } else {
-    score -= 4;
+    score -= 5;
   }
 
   const searchable = [
@@ -161,54 +170,161 @@ function scoreMovie(
     .toLowerCase();
 
   for (const word of queryWords) {
-    if (movie.title.toLowerCase().includes(word)) score += 18;
-    if (movie.keywords.some((k) => k.includes(word) || word.includes(k))) score += 14;
+    if (movie.title.toLowerCase().includes(word)) score += 20;
+    if (movie.keywords.some((k) => k.includes(word) || word.includes(k))) score += 15;
     if (searchable.includes(word)) score += 8;
   }
 
   if (genreFilter) {
     const matchesGenre = movie.genres.some((g) => g.toLowerCase().includes(genreFilter));
-    score += matchesGenre ? 22 : -6;
+    score += matchesGenre ? 25 : -10;
   }
 
-  score += (movie.vote_average || 0) * 1.2;
+  // Deterministic query-dependent pseudo-random seed to vary results across different prompts
+  const movieSeed = stringHash(queryString + movie.title + movie.tmdb_id) % 10;
+  score += (movie.vote_average || 0) * 1.2 + (movieSeed * 0.5);
 
   return score;
 }
+
+const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY || "64bb79e2f34dfd3377c89804293edbd3";
+
+const EMOTION_TO_TMDB_GENRES: Record<string, number[]> = {
+  melancholic: [18, 10749], // Drama, Romance
+  sadness: [18, 10749],
+  hopeful: [35, 16, 10751], // Comedy, Animation, Family
+  joy: [35, 16, 10751],
+  fear: [27, 9648, 53], // Horror, Mystery, Thriller
+  angry: [28, 53, 80], // Action, Thriller, Crime
+  neutral: [878, 12, 18], // Sci-Fi, Adventure, Drama
+};
+
+const GENRE_NAME_TO_ID: Record<string, number> = {
+  action: 28,
+  adventure: 12,
+  animation: 16,
+  comedy: 35,
+  crime: 80,
+  documentary: 99,
+  drama: 18,
+  family: 10751,
+  fantasy: 14,
+  history: 36,
+  horror: 27,
+  music: 10402,
+  mystery: 9648,
+  romance: 10749,
+  "science fiction": 878,
+  "sci-fi": 878,
+  thriller: 53,
+  war: 10752,
+  western: 37,
+};
+
+const TMDB_GENRE_ID_TO_NAME: Record<number, string> = {
+  28: "Action",
+  12: "Adventure",
+  16: "Animation",
+  35: "Comedy",
+  80: "Crime",
+  99: "Documentary",
+  18: "Drama",
+  10751: "Family",
+  14: "Fantasy",
+  36: "History",
+  27: "Horror",
+  10402: "Music",
+  9648: "Mystery",
+  10749: "Romance",
+  878: "Science Fiction",
+  53: "Thriller",
+  10752: "War",
+  37: "Western",
+};
 
 export async function fetchNormalModeRecommendations(input: {
   query: string;
   emotion_signal: EmotionSignal;
   target_genre?: string;
 }): Promise<RecommendationResponse> {
-  await new Promise((resolve) => setTimeout(resolve, 150));
-
   const emotion = input.emotion_signal.primary_emotion || "neutral";
+  const targetGenreId = input.target_genre ? GENRE_NAME_TO_ID[input.target_genre.toLowerCase()] : undefined;
+
+  let genreIds = EMOTION_TO_TMDB_GENRES[emotion] || [18];
+  if (targetGenreId) {
+    genreIds = [targetGenreId, ...genreIds.filter((id) => id !== targetGenreId)];
+  }
+
+  try {
+    const genresParam = genreIds.join(",");
+    const [res1, res2] = await Promise.all([
+      fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=1`),
+      fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=2`),
+    ]);
+
+    if (res1.ok) {
+      const data1 = await res1.json();
+      const data2 = res2.ok ? await res2.json() : { results: [] };
+      const rawResults = [...(data1.results || []), ...(data2.results || [])];
+
+      if (rawResults.length > 0) {
+        const mappedResults: MovieRecommendation[] = rawResults.map((m: {
+          id: number;
+          title: string;
+          overview: string;
+          genre_ids?: number[];
+          poster_path?: string;
+          vote_average?: number;
+          release_date?: string;
+        }) => {
+          const genres = m.genre_ids
+            ? (m.genre_ids.map((id) => TMDB_GENRE_ID_TO_NAME[id]).filter(Boolean) as string[])
+            : ["Drama"];
+
+          return {
+            tmdb_id: m.id,
+            title: m.title,
+            overview: m.overview || "",
+            genres: genres.length > 0 ? genres : ["Drama"],
+            poster_path: m.poster_path || null,
+            tagline: "",
+            vote_average: m.vote_average || 7.5,
+            release_date: m.release_date || "",
+            vibe_match_reason: null,
+          };
+        });
+
+        return {
+          synthesized_query: "",
+          detected_emotion: input.emotion_signal,
+          results: mappedResults,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("Live TMDB fetch failed for normal mode; using local fallback.", err);
+  }
+
+  // Fallback to local dataset if offline or network error
   const intensity = input.emotion_signal.intensity ?? 0.5;
   const genreFilter = input.target_genre?.toLowerCase();
   const queryWords = tokenize(input.query);
 
   const scored = LOCAL_MOVIE_DATABASE.map((movie) => ({
     movie,
-    score: scoreMovie(movie, emotion, intensity, queryWords, genreFilter),
+    score: scoreMovie(movie, emotion, intensity, queryWords, genreFilter, input.query),
   }));
 
   scored.sort((a, b) => b.score - a.score);
 
-  const topScore = scored[0]?.score ?? 0;
-  const minScore = Math.max(topScore - 18, topScore * 0.55);
-  const topResults = scored
-    .filter((entry) => entry.score >= minScore)
-    .slice(0, 6)
-    .map(({ movie }) => {
-      const { target_emotions: _emotions, keywords: _keywords, ...result } = movie;
-      return result;
-    });
+  const results = scored.map(({ movie }) => {
+    const { target_emotions: _emotions, keywords: _keywords, ...result } = movie;
+    return result;
+  });
 
   return {
     synthesized_query: "",
     detected_emotion: input.emotion_signal,
-    results: topResults,
+    results: results,
   };
 }
-

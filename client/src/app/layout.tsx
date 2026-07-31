@@ -15,7 +15,7 @@ const playfair = Playfair_Display({
 });
 
 export const metadata: Metadata = {
-  title: "Feelnima — Feel-Tuned Film Discovery",
+  title: "Feelnima",
   description: "Feelnima reads your vibe and finds films shaped around how you want to feel next.",
   icons: {
     icon: "/icon.png",

@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     rate_limit_velocity_max_requests: int = Field(default=5, description="Max requests per client per velocity window")
     rate_limit_velocity_window_seconds: int = 10
     rate_limit_daily_quota: int = Field(default=50, description="Max requests per client per UTC day")
+    global_rag_cooldown_seconds: int = Field(
+        default=75,
+        ge=0,
+        description="Minimum seconds between uncached RAG requests across all clients",
+    )
     # Only enable this if you know your deployment sits behind a reverse
     # proxy/load balancer that itself sets (and cannot be spoofed on) the
     # X-Forwarded-For header

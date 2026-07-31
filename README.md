@@ -48,11 +48,16 @@ FeelNima is an emotion-driven movie recommendation engine featuring a **Dual-Eng
   "gemini_available": true,
   "is_rate_limited": false,
   "rate_limited_until": null,
+  "global_rag_retry_after": null,
   "gemini_configured": true,
   "qdrant_configured": true,
   "tmdb_configured": true
 }
 ```
+
+### RAG Budget Guard
+
+The backend enforces a global uncached RAG cooldown with `GLOBAL_RAG_COOLDOWN_SECONDS` (default `75`). Cache hits return immediately, but cache misses acquire a shared budget key before calling Gemini. Use `REDIS_URL` in production so this budget is shared across deployed instances.
 
 ---
 

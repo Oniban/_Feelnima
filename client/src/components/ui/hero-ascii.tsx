@@ -111,7 +111,7 @@ export default function HeroAscii({
         </div>
       )}
 
-      {/* Mobile stars background */}
+      {/* Mobile stars background - replaces Vitruvian on small screens */}
       <div className="absolute inset-0 w-full h-full lg:hidden stars-bg pointer-events-none"></div>
 
       {/* Top Header / Simple Navbar */}
@@ -130,8 +130,8 @@ export default function HeroAscii({
       <div className="absolute bottom-0 right-0 w-8 h-8 lg:w-12 lg:h-12 border-b-2 border-r-2 border-white/40 z-20 pointer-events-none"></div>
 
       {/* Main Content Area */}
-      <div className="relative z-10 flex min-h-screen items-center pt-20 pb-16">
-        <div className="container mx-auto px-4 lg:px-12">
+      <div className="relative z-10 flex min-h-screen flex-col justify-center pt-20 sm:pt-24 pb-8 sm:pb-16">
+        <div className="container mx-auto px-4 sm:px-6 lg:px-12 flex flex-col">
           {children ? children : (
             <div className="max-w-xl relative">
               <div className="relative">
@@ -176,6 +176,8 @@ export default function HeroAscii({
               </div>
             </div>
           )}
+
+          {/* Mobile Vitruvian Man - removed to avoid watermark/layout issues on small screens */}
         </div>
       </div>
 
