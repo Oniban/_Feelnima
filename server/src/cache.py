@@ -80,7 +80,7 @@ class RedisCache:
                 "REDIS_URL is configured but the 'redis' package is not installed. "
                 "Install it with `pip install redis` to use RedisCache."
             ) from exc
-        self._client = Redis.from_url(redis_url, decode_responses=True)
+        self._client = Redis.from_url(redis_url, decode_responses=True, max_connections=20)
 
     # Fetch a key from Redis; degrades to a cache miss (returns None) on any backend error.
     async def get(self, key: str) -> Optional[str]:

@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import HeroAscii from "@/components/ui/hero-ascii";
 import MoodInput, { MoodFormData } from "@/components/MoodInput";
 import MovieGrid from "@/components/MovieGrid";
@@ -16,6 +17,7 @@ import { useEmotion } from "@/hooks/useEmotion";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 
 export default function RagModePage() {
+  const router = useRouter();
   const { analyzeText } = useEmotion();
 
   const [movies, setMovies] = useState<MovieRecommendation[]>([]);
@@ -151,7 +153,7 @@ export default function RagModePage() {
           retryAfter={rateLimitState.retryAfter}
           onSwitchToNormal={() => {
             setRateLimitState({ isOpen: false });
-            window.location.href = "/client";
+            router.push("/client");
           }}
           onClose={() => setRateLimitState({ isOpen: false })}
         />

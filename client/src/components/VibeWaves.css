@@ -1,8 +1,0 @@
-.vibe-waves-canvas {
-  position: fixed;
-  inset: 0;
-  z-index: -2;
-  pointer-events: none;
-  mix-blend-mode: screen;
-  filter: blur(2px);
-}

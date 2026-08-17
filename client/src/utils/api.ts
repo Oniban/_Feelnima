@@ -95,12 +95,23 @@ export async function fetchRecommendations(input: {
   if (!response.ok) {
     let errorText = "Recommendation request failed";
     try {
-      const data = await response.json();
-      if (data && data.error) {
-        errorText = data.error;
+      const rawText = await response.text();
+      try {
+        const data = JSON.parse(rawText);
+        if (data && data.error) {
+          errorText = data.error;
+        } else if (data && data.detail) {
+          errorText = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+        } else if (rawText) {
+          errorText = rawText;
+        }
+      } catch {
+        if (rawText) {
+          errorText = rawText;
+        }
       }
     } catch {
-      errorText = await response.text();
+      // ignore read error fallback
     }
 
     const retryHeader = response.headers.get("retry-after");

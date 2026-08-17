@@ -74,9 +74,28 @@ Re-runs are idempotent (point ids = TMDB movie ids).
 |------|------|
 | `src/main.py` | HTTP app, `/health`, `/api/recommend` orchestration |
 | `src/schemas.py` | Request/response models |
-| `src/services/llm_service.py` | Gemini: emotion, synthesis, embed, rerank, reasons |
+| `src/services/embedding_service.py` | FastEmbed ONNX local embedding model (`BAAI/bge-base-en-v1.5`) |
+| `src/services/llm_service.py` | Gemini: query synthesis, LLM rerank, vibe reasons |
 | `src/services/vector_db.py` | Qdrant search |
 | `src/services/tmdb_client.py` | TMDB hydration |
-| `src/cache.py` | Redis or in-memory JSON cache |
+| `src/cache.py` | Redis (connection pooled) or in-memory JSON cache |
 | `src/rate_limiter.py` | Concurrency, velocity, daily quota |
 | `scripts/ingest_tmdb.py` | Corpus build |
+
+## Deployment Notes
+
+### 1. Host Providers
+Deployable on Render, Railway, Fly.io, AWS ECS, or GCP Cloud Run.
+
+### 2. Environment Variables Checklist
+- `GEMINI_API_KEY`: API key for Gemini 3.5 Flash.
+- `TMDB_API_READ_ACCESS_TOKEN`: TMDB v4 Read Access Token (or `TMDB_API_KEY`).
+- `QDRANT_HOST` & `QDRANT_API_KEY`: Qdrant Cloud cluster endpoint & API key.
+- `QDRANT_COLLECTION`: Name of collection (default: `movies_corpus`).
+- `REDIS_URL`: (Optional) Redis connection URL for multi-replica shared cache & rate limits.
+- `FRONTEND_ORIGINS`: Comma-separated CORS allowed origins (e.g. `https://your-frontend.vercel.app`).
+
+### 3. Hardware Requirements & Warmup
+- **RAM**: Minimum 1GB RAM recommended to store the ONNX embedding model (`BAAI/bge-base-en-v1.5`, ~219MB).
+- **Startup**: FastAPI automatically pre-warms the local embedding model on startup in the app lifespan.
+

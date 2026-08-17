@@ -63,6 +63,10 @@ def get_tmdb_client() -> TMDBClient:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        get_embedding_service()
+    except Exception as exc:
+        logger.warning("Embedding service warmup failed at startup: %s", exc)
     yield
     for getter in (get_llm_service, get_embedding_service, get_vector_db, get_tmdb_client):
         if getter.cache_info().currsize:
@@ -226,7 +230,7 @@ async def recommend(
     query_vector = await embedding_service.embed_query(synthesized_query)
 
     # --- Stage 4: vector search ---
-    matches = await vector_db.search(query_vector, request.target_genre, limit=50)
+    matches = await vector_db.search(query_vector, request.target_genre, limit=settings.vector_search_limit)
 
     tmdb_ids = [int(match["payload"].get("tmdb_id") or match["payload"].get("id") or 0) for match in matches]
     tmdb_ids = [movie_id for movie_id in tmdb_ids if movie_id]

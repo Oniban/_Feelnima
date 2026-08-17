@@ -2,12 +2,14 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import HeroAscii from "@/components/ui/hero-ascii";
 import RateLimitModal from "@/components/RateLimitModal";
 import { checkApiStatus, ApiStatus } from "@/utils/api";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 
 export default function Home() {
+  const router = useRouter();
   const [apiStatus, setApiStatus] = useState<ApiStatus>({
     gemini_available: false,
     is_rate_limited: false,
@@ -122,17 +124,17 @@ export default function Home() {
               </Link>
             ) : (
               <button
-                disabled
+                type="button"
                 onClick={() =>
                   setRateLimitState({
                     isOpen: true,
-                    message: "Gemini API is currently rate limited or unavailable. Please use Normal Mode.",
+                    message: "Gemini API is currently rate limited or unavailable. Click below to use Normal Mode.",
                   })
                 }
-                className="w-full flex items-center justify-center gap-2 py-3 bg-amber-500/20 border border-amber-500/40 text-amber-400 font-bold text-xs cursor-not-allowed opacity-80"
+                className="w-full flex items-center justify-center gap-2 py-3 bg-amber-500/20 border border-amber-500/40 text-amber-400 font-bold text-xs hover:bg-amber-500/30 transition-colors"
               >
                 <AlertTriangle size={14} />
-                <span>RAG MODE (RATE LIMITED)</span>
+                <span>RAG MODE (RATE LIMITED - CLICK FOR INFO)</span>
               </button>
             )}
           </div>
@@ -145,7 +147,7 @@ export default function Home() {
           retryAfter={rateLimitState.retryAfter}
           onSwitchToNormal={() => {
             setRateLimitState({ isOpen: false });
-            window.location.href = "/client";
+            router.push("/client");
           }}
           onClose={() => setRateLimitState({ isOpen: false })}
         />

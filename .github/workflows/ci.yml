@@ -54,6 +54,12 @@ jobs:
 
       - name: Lint Frontend
         run: npm run lint
+        env:
+          CI: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
 
       - name: Build Next.js Frontend
         run: npm run build
+        env:
+          CI: "true"
+          NEXT_TELEMETRY_DISABLED: "1"

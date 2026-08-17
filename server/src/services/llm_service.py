@@ -183,7 +183,6 @@ class LLMService:
         generation_config = {
             "temperature": temperature,
             "maxOutputTokens": max_output_tokens,
-            "thinkingConfig": {"thinkingLevel": "minimal"},
         }
         if response_schema is not None:
             generation_config["responseMimeType"] = "application/json"

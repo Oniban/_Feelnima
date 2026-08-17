@@ -1,6 +1,172 @@
 # FeelNima — Dual-Engine AI Movie Recommendation System
 
-FeelNima is an emotion-driven movie recommendation engine featuring a **Dual-Engine Architecture** and a futuristic, ASCII-inspired tech UI. Users can land on a unified diagnostic hub to select between **Normal Mode (Local Client ML)** and **RAG Mode (Gemini AI + Qdrant Vector Search)**.
+FeelNima is an emotion-driven movie recommendation engine featuring a **Dual-Engine Architecture** and a futuristic, ASCII-inspired tech UI. Users land on a unified diagnostic hub to select between **Normal Mode (Local Client ML)** and **RAG Mode (Gemini AI + Qdrant Vector Search)**.
+
+---
+
+## Table of Contents
+
+- [Prerequisites](#prerequisites)
+- [Quick Start with Docker (Recommended)](#quick-start-with-docker-recommended)
+- [Quick Start without Docker](#quick-start-without-docker)
+- [Environment Variables](#environment-variables)
+- [Key Features & Architecture](#key-features--architecture)
+- [API Endpoints](#api-endpoints)
+- [Data Ingestion (Optional)](#data-ingestion-optional)
+- [Deployment Guide](#deployment-guide)
+- [Troubleshooting](#troubleshooting)
+- [Tech Stack](#tech-stack)
+
+---
+
+## Prerequisites
+
+| Tool | Version | Notes |
+| :--- | :--- | :--- |
+| **Docker** & **Docker Compose** | Docker ≥ 20, Compose v2+ | Required for Docker setup |
+| **Node.js** | ≥ 20 | Only needed for local (non-Docker) frontend |
+| **Python** | ≥ 3.11 | Only needed for local (non-Docker) backend |
+| **Git** | any | To clone the repo |
+
+You will also need API keys for the following services:
+
+| Service | Where to get it | Required? |
+| :--- | :--- | :--- |
+| **Google Gemini API** | [Google AI Studio](https://aistudio.google.com/apikey) | ✅ Yes |
+| **TMDB API** | [TMDB Settings → API](https://www.themoviedb.org/settings/api) | ✅ Yes |
+| **Qdrant Cloud** | [Qdrant Cloud Console](https://cloud.qdrant.io/) | ✅ Yes |
+| **Redis** | [Upstash](https://upstash.com/) / [Redis Cloud](https://redis.io/cloud/) | ❌ Optional (in-memory fallback) |
+
+---
+
+## Quick Start with Docker (Recommended)
+
+This is the easiest way to run FeelNima. You don't need Node.js or Python installed — just Docker.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Oniban/_Feelnima.git
+cd _Feelnima
+```
+
+### 2. Create your environment file
+
+Copy the example `.env` and fill in your API keys:
+
+```bash
+cp .env.example .env   # if .env.example exists, or create manually:
+```
+
+Create/edit the `.env` file in the **project root** with the following:
+
+```env
+# ── Required ────────────────────────────────────────────
+GEMINI_API_KEY=your_gemini_api_key
+TMDB_API_READ_ACCESS_TOKEN=your_tmdb_v4_read_access_token
+QDRANT_HOST=https://your-cluster-id.cloud.qdrant.io:6333
+QDRANT_API_KEY=your_qdrant_api_key
+
+# ── Optional (have sensible defaults) ──────────────────
+QDRANT_COLLECTION=movies_corpus
+REDIS_URL=                              # leave blank for in-memory cache
+FRONTEND_ORIGINS=http://localhost:3000
+NEXT_PUBLIC_BACKEND_URL=http://server:8000
+```
+
+> **Important:** Replace placeholder values with your actual keys. The `NEXT_PUBLIC_BACKEND_URL` should stay as `http://server:8000` for Docker Compose (the services communicate internally via Docker networking).
+
+### 3. Build and start
+
+```bash
+docker compose up --build -d
+```
+
+This builds both containers from source and starts them in the background.
+
+### 4. Open in your browser
+
+| Service | URL |
+| :--- | :--- |
+| **Frontend** | [http://localhost:3000](http://localhost:3000) |
+| **Backend API** | [http://localhost:8000](http://localhost:8000) |
+| **Health Check** | [http://localhost:8000/health](http://localhost:8000/health) |
+
+### 5. Stop the services
+
+```bash
+docker compose down
+```
+
+### Useful Docker commands
+
+```bash
+# View live logs
+docker compose logs -f
+
+# View logs for a specific service
+docker compose logs -f client
+docker compose logs -f server
+
+# Rebuild after code changes
+docker compose up --build -d
+
+# Full reset (remove volumes and images)
+docker compose down --rmi all --volumes
+```
+
+---
+
+## Quick Start without Docker
+
+### 1. Start the Backend
+
+```bash
+cd server
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# Create server/.env from server/.env.example and fill in your keys
+cp .env.example .env
+
+uvicorn src.main:app --reload --port 8000
+```
+
+### 2. Start the Frontend
+
+```bash
+cd client
+npm install
+
+# Create client/.env from client/.env.example
+cp .env.example .env
+
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+> **Note:** When running without Docker, set `NEXT_PUBLIC_BACKEND_URL=http://localhost:8000` in `client/.env`.
+
+---
+
+## Environment Variables
+
+### Root `.env` (used by Docker Compose)
+
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `GEMINI_API_KEY` | ✅ | — | Google Gemini API key |
+| `TMDB_API_READ_ACCESS_TOKEN` | ✅ | — | TMDB v4 Read Access Token (long JWT starting with `eyJ`) |
+| `QDRANT_HOST` | ✅ | — | Qdrant cluster URL (e.g. `https://xxx.cloud.qdrant.io:6333`) |
+| `QDRANT_API_KEY` | ✅ | — | Qdrant Cloud API key |
+| `QDRANT_COLLECTION` | ❌ | `movies_corpus` | Name of the Qdrant vector collection |
+| `REDIS_URL` | ❌ | — | Redis connection URL; leave empty for in-memory cache |
+| `FRONTEND_ORIGINS` | ❌ | `http://localhost:3000` | Allowed CORS origins (comma-separated) |
+| `NEXT_PUBLIC_BACKEND_URL` | ❌ | `http://server:8000` | Backend URL the frontend uses |
+
+See [`server/.env.example`](server/.env.example) for the full list of backend-specific tuning variables (rate limits, cache TTLs, model IDs, concurrency caps).
 
 ---
 
@@ -25,8 +191,8 @@ FeelNima is an emotion-driven movie recommendation engine featuring a **Dual-Eng
   - **Stage 3 (Hydration & Reranking)**: TMDB live hydration + Gemini LLM candidate re-ranking.
   - **Stage 4 (Justification)**: Single-call batched Gemini vibe match justifications explaining *why* each film fits the user's mood.
 
-### 3. Redesigned ASCII Tech UI Blueprint
-- Pure dark aesthetic (`bg-black`), frame corner accents (`border-t-2 border-l-2`), ASCII visual canvas (`hero-ascii.tsx`), monospace typography, and LAT/LONG metrics.
+### 3. ASCII Tech UI
+- Pure dark aesthetic, frame corner accents, ASCII visual canvas, monospace typography, and LAT/LONG metrics.
 - Mode toggle in header allowing seamless navigation between Normal and RAG modes.
 - Interactive tech movie cards with rating badges, genre pills, AI match reasons, and Netflix / IMDb redirect modals.
 
@@ -61,31 +227,7 @@ The backend enforces a global uncached RAG cooldown with `GLOBAL_RAG_COOLDOWN_SE
 
 ---
 
-## Quick Start Guide
-
-### 1. Start the Backend (`server`)
-
-```bash
-cd server
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn src.main:app --reload --port 8000
-```
-
-### 2. Start the Frontend (`client`)
-
-```bash
-cd client
-npm install
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
----
-
-## Data Ingestion Script (Optional)
+## Data Ingestion (Optional)
 
 To ingest or update movies into Qdrant vector database:
 
@@ -97,7 +239,81 @@ python scripts/ingest_tmdb.py --min-popularity 10 --max-ids 1000
 
 ---
 
+## Deployment Guide
+
+### Option 1: Docker Compose (Self-Hosted)
+
+Use the [Quick Start with Docker](#quick-start-with-docker-recommended) instructions above. This works on any machine (local, VPS, cloud VM) with Docker installed:
+
+```bash
+git clone https://github.com/Oniban/_Feelnima.git
+cd _Feelnima
+# create .env with your API keys (see above)
+docker compose up --build -d
+```
+
+#### Building & Running Containers Individually
+
+```bash
+# Backend container
+docker build -t feelnima-backend ./server
+docker run -d -p 8000:8000 --env-file ./.env feelnima-backend
+
+# Frontend container
+docker build -t feelnima-frontend ./client \
+  --build-arg NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
+docker run -d -p 3000:3000 \
+  -e NEXT_PUBLIC_BACKEND_URL=http://localhost:8000 \
+  feelnima-frontend
+```
+
+### Option 2: Vercel (Frontend) + Render / Railway / Fly.io / GCP Cloud Run (Backend)
+
+#### 1. Backend Deployment (Render / Railway / GCP Cloud Run)
+1. **Repository Setup**: Point your hosting service to the `/server` directory.
+2. **Build & Start Commands**:
+   - Build: `pip install -r requirements.txt`
+   - Start: `uvicorn src.main:app --host 0.0.0.0 --port $PORT`
+3. **Environment Variables**: Set `GEMINI_API_KEY`, `TMDB_API_READ_ACCESS_TOKEN`, `QDRANT_HOST`, `QDRANT_API_KEY`, `QDRANT_COLLECTION`, `REDIS_URL` (optional), and `FRONTEND_ORIGINS` (set to your Vercel domain).
+
+#### 2. Frontend Deployment (Vercel)
+1. **Import Repository**: Connect your GitHub repository to Vercel and set Root Directory to `client`.
+2. **Framework Preset**: Next.js (automatically detected).
+3. **Environment Variables**:
+   - `NEXT_PUBLIC_BACKEND_URL`: URL of your deployed backend (e.g., `https://feelnima-backend.onrender.com`).
+4. **Deploy**: Trigger deployment.
+
+---
+
+## Troubleshooting
+
+### 1. High Initial Latency / `[Error: socket hang up] { code: 'ECONNRESET' }`
+- **Cause**: On cold start, the backend downloads the `BAAI/bge-base-en-v1.5` local embedding model (~219MB) from Hugging Face and initializes FastEmbed. If combined with upstream retries (e.g. Gemini 503), response time can exceed 30–50s, causing proxy socket timeouts.
+- **Solution**: The backend automatically pre-warms the embedding model at server startup. For production, ensure your backend server has sufficient memory (>= 1GB RAM) and persistent disk or pre-baked Docker image.
+
+### 2. `redis.exceptions.ConnectionError: max number of clients reached`
+- **Cause**: Concurrent request pipelines attempting to open more connections than allowed by your Redis tier.
+- **Solution**: `RedisCache` is configured with connection pooling (`max_connections=20`). Ensure your Redis provider supports sufficient client connections or fallback to in-memory caching.
+
+### 3. Gemini API 503 / 429 Errors
+- **Cause**: Gemini API free tier rate limits or temporary service overload.
+- **Solution**: The backend automatically handles retryable 503 errors with exponential backoff and enforces `GLOBAL_RAG_COOLDOWN_SECONDS` (default 75s) to stay within Gemini quota limits.
+
+### 4. `onnxruntime-node` Timeout During Docker Build
+- **Cause**: The `@huggingface/transformers` package pulls `onnxruntime-node`, whose post-install script downloads a ~200MB GPU binary from `api.nuget.org`. This can time out in restricted network environments.
+- **Solution**: The project uses npm `overrides` in `client/package.json` to substitute `onnxruntime-node` with an empty package. The frontend uses `onnxruntime-web` for browser-side inference, so the Node.js variant is not needed.
+
+---
+
 ## Tech Stack
-- **Frontend**: Next.js 15, React 19, TypeScript, Tailwind CSS, Lucide React, Framer Motion
-- **Backend**: FastAPI, PyDantic, Async HTTPX, Qdrant Client, Redis / In-Memory JSON Cache
-- **AI Models**: Google Gemini 3.5 Flash, BAAI/bge-base-en-v1.5 embeddings
+
+- **Frontend**: Next.js 15, React 19, TypeScript, Tailwind CSS, Lucide React, Framer Motion, @huggingface/transformers (ONNX Web Runtime)
+- **Backend**: FastAPI, Pydantic, Async HTTPX, Qdrant Client, FastEmbed (ONNX), Redis / In-Memory Cache
+- **AI Models**: Google Gemini 2.5 Flash, BAAI/bge-base-en-v1.5 embeddings
+- **Infrastructure**: Docker, Docker Compose
+
+---
+
+## License
+
+This project is open source. See the repository for license details.
