@@ -16,7 +16,7 @@
     {
       "name": "server-win",
       "runtimeExecutable": "powershell",
-      "runtimeArgs": ["-NoProfile", "-Command", "Set-Location server; $env:REDIS_URL=''; .venv\\Scripts\\python.exe -m uvicorn src.main:app --port 8000"],
+      "runtimeArgs": ["-NoProfile", "-Command", "Set-Location server; .venv\\Scripts\\python.exe -c 'import os, uvicorn; os.environ.update(REDIS_URL=str()); from src.main import app; uvicorn.run(app, port=8000)'"],
       "port": 8000
     },
     {
