@@ -12,6 +12,18 @@
       "runtimeExecutable": "bash",
       "runtimeArgs": ["-c", "cd client && exec npm run dev"],
       "port": 3000
+    },
+    {
+      "name": "server-win",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "Set-Location server; $env:REDIS_URL=''; .venv\\Scripts\\python.exe -m uvicorn src.main:app --port 8000"],
+      "port": 8000
+    },
+    {
+      "name": "client-win",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "Set-Location client; npm run dev"],
+      "port": 3000
     }
   ]
 }
