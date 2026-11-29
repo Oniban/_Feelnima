@@ -92,19 +92,18 @@ class DailyQuota:
         tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         return max(1, int((tomorrow - now).total_seconds()))
 
-    # Check today's request count against the daily limit and increment it;
-    # raises RateLimitExceededError if the client is already at/over quota.
+    # Atomically count this request and reject it if it takes the client over
+    # quota. (The old get-then-set let concurrent requests all read the same
+    # count and slip past the limit.)
     async def check_and_increment(self, client_id: str) -> None:
-        key = self._today_key(client_id)
-        raw = await self._cache.get(key)
-        count = int(raw) if raw is not None else 0
-        if count >= self._daily_limit:
+        ttl = self._seconds_until_midnight_utc() + 60
+        count = await self._cache.incr(self._today_key(client_id), 1, ttl)
+        if count > self._daily_limit:
             raise RateLimitExceededError(
                 "You've reached today's request limit. Please try again tomorrow.",
                 retry_after=self._seconds_until_midnight_utc(),
                 log_message=f"daily quota exceeded for client={client_id} ({count}/{self._daily_limit})",
             )
-        await self._cache.set(key, str(count + 1), ttl_seconds=self._seconds_until_midnight_utc() + 60)
 
 
 # Simple process-local, non-blocking concurrency counter. Deliberately NOT built

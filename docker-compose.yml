@@ -10,7 +10,7 @@ services:
       - TMDB_API_READ_ACCESS_TOKEN=${TMDB_API_READ_ACCESS_TOKEN}
       - QDRANT_HOST=${QDRANT_HOST}
       - QDRANT_API_KEY=${QDRANT_API_KEY}
-      - QDRANT_COLLECTION=${QDRANT_COLLECTION:-movies_corpus}
+      - QDRANT_COLLECTION=${QDRANT_COLLECTION:-movies_hybrid}
       - REDIS_URL=${REDIS_URL}
       - FRONTEND_ORIGINS=${FRONTEND_ORIGINS:-http://localhost:3000}
     restart: unless-stopped

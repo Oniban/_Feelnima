@@ -24,6 +24,7 @@ from qdrant_client.http import models as qmodels
 from src.config import get_settings
 from src.logging_config import get_logger, setup_logging
 from src.services.embedding_service import EmbeddingService
+from src.services.vector_db import DENSE_VECTOR, SPARSE_VECTOR
 from src.services.tmdb_auth import tmdb_auth_for_request, tmdb_credential_hint
 
 logger = get_logger("ingest_tmdb")
@@ -178,16 +179,19 @@ async def embed_documents_with_progress(
     movies: list[dict],
     *,
     chunk_size: int = 50,
-) -> list[list[float]]:
+) -> tuple[list[list[float]], list[qmodels.SparseVector]]:
     documents = [semantic_document(movie) for movie in movies]
-    vectors: list[list[float]] = []
+    dense: list[list[float]] = []
+    sparse: list[qmodels.SparseVector] = []
     total = len(documents)
     for offset in range(0, total, chunk_size):
         chunk = documents[offset : offset + chunk_size]
         end = min(offset + chunk_size, total)
         logger.info("Embedding %d–%d of %d locally (fastembed; not stuck)", offset + 1, end, total)
-        vectors.extend(await embedder.embed_documents(chunk))
-    return vectors
+        chunk_dense, chunk_sparse = await embedder.embed_documents(chunk)
+        dense.extend(chunk_dense)
+        sparse.extend(chunk_sparse)
+    return dense, sparse
 
 
 def create_qdrant_client(settings):
@@ -283,30 +287,39 @@ async def main() -> None:
             if settings.qdrant_collection not in {item.name for item in collections.collections}:
                 await qdrant.create_collection(
                     collection_name=settings.qdrant_collection,
-                    vectors_config=qmodels.VectorParams(
-                        size=settings.embedding_dimensions,
-                        distance=qmodels.Distance.COSINE,
-                    ),
+                    vectors_config={
+                        DENSE_VECTOR: qmodels.VectorParams(size=settings.embedding_dimensions, distance=qmodels.Distance.COSINE)
+                    },
+                    # IDF is computed by Qdrant over the whole collection, which is what makes this BM25.
+                    sparse_vectors_config={SPARSE_VECTOR: qmodels.SparseVectorParams(modifier=qmodels.Modifier.IDF)},
                 )
+            else:
+                info = await qdrant.get_collection(settings.qdrant_collection)
+                if not isinstance(info.config.params.vectors, dict) or DENSE_VECTOR not in info.config.params.vectors:
+                    raise RuntimeError(
+                        f"Collection {settings.qdrant_collection!r} uses the old single-vector layout. "
+                        "Point QDRANT_COLLECTION at a new name (e.g. movies_hybrid) to ingest the hybrid layout."
+                    )
         # QDrant ingesting all the movies
         failed_batches: list[int] = []
         for offset in range(0, len(clean_movies), 100):
             batch = clean_movies[offset : offset + 100]
             try:
-                vectors = await embed_documents_with_progress(embedder, batch)
+                dense, sparse = await embed_documents_with_progress(embedder, batch)
                 if qdrant is not None:
                     points = [
                         qmodels.PointStruct(
                             id=int(movie["id"]),
-                            vector=vector,
+                            vector={DENSE_VECTOR: dense_vector, SPARSE_VECTOR: sparse_vector},
                             payload={
                                 "tmdb_id": int(movie["id"]),
                                 "title": movie["title"],
+                                "overview": movie["overview"],
                                 "genres": movie["genres"],
                                 "release_date": movie["release_date"],
                             },
                         )
-                        for movie, vector in zip(batch, vectors)
+                        for movie, dense_vector, sparse_vector in zip(batch, dense, sparse)
                     ]
                     await qdrant.upsert(collection_name=settings.qdrant_collection, points=points)
                 logger.info("Upserted %d / %d movies", offset + len(batch), len(clean_movies))

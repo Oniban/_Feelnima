@@ -1,17 +1,36 @@
 import asyncio
+import json
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import lru_cache
+from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response, StreamingResponse
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 from src.cache import JSONCache, get_cache_backend, make_cache_key
 from src.config import get_settings
-from src.exceptions import NoResultsError, RateLimitExceededError, register_exception_handlers
-from src.logging_config import get_logger, new_request_id, reset_request_id, set_request_id, setup_logging
-from src.rate_limiter import RateLimiter, RateLimitSettings
-from src.schemas import EmotionSignal, MovieRecommendation, RecommendationRequest, RecommendationResponse
+from src.exceptions import AppError, NoResultsError, RateLimitExceededError, register_exception_handlers
+from src.feedback import apply_feedback, record_vote
+from src.logging_config import (
+    get_logger,
+    get_request_id,
+    new_request_id,
+    reset_request_id,
+    set_request_id,
+    setup_logging,
+)
+from src.rate_limiter import RateLimiter, RateLimitSettings, VelocityLimiter, client_identifier
+from src.schemas import (
+    EmotionSignal,
+    FeedbackRequest,
+    MovieRecommendation,
+    RecommendationRequest,
+    RecommendationResponse,
+)
 from src.services.embedding_service import EmbeddingService
 from src.services.llm_service import LLMService
 from src.services.tmdb_client import TMDBClient
@@ -38,7 +57,20 @@ rate_limiter = RateLimiter(
     ),
 )
 
+# One vote every few seconds is plenty for a human; this just stops scripted spam.
+feedback_limiter = VelocityLimiter(cache_backend, max_requests=20, window_seconds=60)
+
 GLOBAL_RAG_BUDGET_KEY = "ratelimit:global:rag_budget"
+
+#  Metrics (scraped from /metrics by Prometheus)
+STAGE_SECONDS = Histogram(
+    "feelnima_stage_seconds",
+    "Latency of each recommendation pipeline stage",
+    ["stage"],
+    buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30),
+)
+CACHE_LOOKUPS = Counter("feelnima_recommendation_cache_total", "Recommendation cache lookups", ["result"])
+HTTP_SECONDS = Histogram("feelnima_http_request_seconds", "HTTP request latency", ["method", "route", "status"])
 
 
 @lru_cache
@@ -93,12 +125,16 @@ async def request_context_middleware(request: Request, call_next):
     # 500 handler (which runs after this middleware) can still report it.
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
+    elapsed = time.monotonic() - start
+    # Label by route template (not raw path) so ids in URLs can't blow up cardinality.
+    route = getattr(request.scope.get("route"), "path", "unmatched")
+    HTTP_SECONDS.labels(request.method, route, str(response.status_code)).observe(elapsed)
     logger.info(
         "%s %s -> %d (%.1fms)",
         request.method,
         request.url.path,
         response.status_code,
-        (time.monotonic() - start) * 1000,
+        elapsed * 1000,
     )
     reset_request_id(token)
     return response
@@ -179,32 +215,50 @@ async def status() -> dict:
 
 
 
-@app.post(
-    "/api/recommend",
-    response_model=RecommendationResponse,
-    dependencies=[Depends(rate_limit_dependency)],
-)
-async def recommend(
+@app.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    # ponytail: unauthenticated; put it behind the private network / proxy auth in production.
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+Event = tuple[str, Any]
+
+
+async def recommendation_events(
     request: RecommendationRequest,
-    llm_service: LLMService = Depends(get_llm_service),
-    embedding_service: EmbeddingService = Depends(get_embedding_service),
-    vector_db: VectorDB = Depends(get_vector_db),
-    tmdb_client: TMDBClient = Depends(get_tmdb_client),
-) -> RecommendationResponse:
-    # Normalizes text
+    llm_service: LLMService,
+    embedding_service: EmbeddingService,
+    vector_db: VectorDB,
+    tmdb_client: TMDBClient,
+) -> AsyncIterator[Event]:
+    """The whole RAG pipeline as a stream of (event, payload) pairs:
+
+    stage* -> meta (synthesized query) -> results (ranked movies) ->
+    reasons (one-line justifications) -> done (full RecommendationResponse).
+
+    /api/recommend consumes it to the end; /api/recommend/stream forwards each
+    event as Server-Sent Events so the UI can render movies before the (slow)
+    reasons call finishes.
+    """
     normalized_query = " ".join(request.query.split())
     genre_key = (request.target_genre or "").strip().lower()
-    emotion_override_key = (
-        f"{request.emotion_signal.primary_emotion}:{request.emotion_signal.intensity}"
-        if request.emotion_signal
-        else ""
-    )
+    emotion = request.emotion_signal or _NEUTRAL_EMOTION
+    emotion_key = emotion.primary_emotion.strip().lower()
+    emotion_override_key = f"{emotion.primary_emotion}:{emotion.intensity}" if request.emotion_signal else ""
     cache_key = make_cache_key("recommendation", normalized_query, genre_key, emotion_override_key)
 
     cached = await json_cache.get(cache_key)
     if cached is not None:
+        CACHE_LOOKUPS.labels("hit").inc()
         logger.info("Recommendation cache hit")
-        return RecommendationResponse(**cached)
+        response = RecommendationResponse(**cached)
+        ranked = await apply_feedback(cache_backend, emotion_key, [m.model_dump() for m in response.results])
+        response.results = [MovieRecommendation(**m) for m in ranked]
+        yield "meta", {"synthesized_query": response.synthesized_query, "detected_emotion": emotion.model_dump()}
+        yield "results", {"results": ranked}
+        yield "done", response
+        return
+    CACHE_LOOKUPS.labels("miss").inc()
 
     # Check Gemini rate-limit circuit breaker
     rate_limited_until = await cache_backend.get("llm:gemini_rate_limited_until")
@@ -217,16 +271,19 @@ async def recommend(
         )
 
     await enforce_global_rag_budget()
+    yield "stage", {"stage": "synthesizing"}
 
     # --- Stage 2: mood + query enhancement ---
-    emotion = request.emotion_signal or _NEUTRAL_EMOTION
-    synthesized_query = await llm_service.synthesize_search_query(normalized_query, emotion)
+    with STAGE_SECONDS.labels("synthesize").time():
+        synthesized_query = await llm_service.synthesize_search_query(normalized_query, emotion)
+    yield "meta", {"synthesized_query": synthesized_query, "detected_emotion": emotion.model_dump()}
+    yield "stage", {"stage": "searching"}
 
-    # --- Stage 3: embedding ---
-    query_vector = await embedding_service.embed_query(synthesized_query)
-
-    # --- Stage 4: vector search ---
-    matches = await vector_db.search(query_vector, request.target_genre, limit=settings.vector_search_limit)
+    # --- Stages 3-4: embedding + hybrid (dense + BM25) vector search ---
+    with STAGE_SECONDS.labels("embed").time():
+        query_vectors = await embedding_service.embed_query(synthesized_query)
+    with STAGE_SECONDS.labels("search").time():
+        matches = await vector_db.search(query_vectors, request.target_genre, limit=settings.vector_search_limit)
 
     tmdb_ids = [int(match["payload"].get("tmdb_id") or match["payload"].get("id") or 0) for match in matches]
     tmdb_ids = [movie_id for movie_id in tmdb_ids if movie_id]
@@ -234,10 +291,11 @@ async def recommend(
         raise NoResultsError()
 
     # Hydrate from TMDB concurrently..
-    hydrated = await asyncio.gather(
-        *(tmdb_client.fetch_movie(movie_id) for movie_id in tmdb_ids),
-        return_exceptions=True,
-    )
+    with STAGE_SECONDS.labels("hydrate").time():
+        hydrated = await asyncio.gather(
+            *(tmdb_client.fetch_movie(movie_id) for movie_id in tmdb_ids),
+            return_exceptions=True,
+        )
 
     candidates: list[dict] = []
     for raw, movie_id in zip(hydrated, tmdb_ids):
@@ -251,27 +309,113 @@ async def recommend(
     if not candidates:
         raise NoResultsError()
 
-    # --- Stage 5: LLM reranking ---
-    reranked_ids = await llm_service.rerank(request.query, emotion, candidates)
+    # --- Stage 5: LLM reranking, then user feedback nudges ---
+    yield "stage", {"stage": "ranking"}
+    with STAGE_SECONDS.labels("rerank").time():
+        reranked_ids = await llm_service.rerank(request.query, emotion, candidates)
     order_index = {tmdb_id: position for position, tmdb_id in enumerate(reranked_ids)}
     candidates.sort(key=lambda c: order_index.get(c["tmdb_id"], len(reranked_ids)))
+    ranked = await apply_feedback(cache_backend, emotion_key, candidates)
+    yield "results", {"results": ranked}
 
     # --- Stage 6: Contextual justification (single batched Gemini call for top N candidates) ---
-    top_candidates = candidates[: settings.vibe_reason_top_n]
-    reason_map = await llm_service.build_vibe_reasons(request.query, emotion, top_candidates)
+    with STAGE_SECONDS.labels("reasons").time():
+        reason_map = await llm_service.build_vibe_reasons(request.query, emotion, ranked[: settings.vibe_reason_top_n])
+    yield "reasons", {"reasons": {str(tmdb_id): reason for tmdb_id, reason in reason_map.items()}}
 
-    movies = [
-        MovieRecommendation(
-            **movie,
-            vibe_match_reason=reason_map.get(movie["tmdb_id"]),
+    def build(movies: list[dict]) -> RecommendationResponse:
+        return RecommendationResponse(
+            synthesized_query=synthesized_query,
+            detected_emotion=emotion,
+            results=[MovieRecommendation(**m, vibe_match_reason=reason_map.get(m["tmdb_id"])) for m in movies],
         )
-        for movie in candidates
-    ]
-    response = RecommendationResponse(
-        synthesized_query=synthesized_query,
-        detected_emotion=emotion,
-        results=movies,
+
+    # Cache the LLM order (pre-feedback): feedback is re-applied on every serve,
+    # so caching the adjusted order would count the same votes twice.
+    await json_cache.set(cache_key, build(candidates).model_dump(), settings.recommendation_cache_ttl_seconds)
+    yield "done", build(ranked)
+
+
+@app.post(
+    "/api/recommend",
+    response_model=RecommendationResponse,
+    dependencies=[Depends(rate_limit_dependency)],
+)
+async def recommend(
+    request: RecommendationRequest,
+    llm_service: LLMService = Depends(get_llm_service),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
+    vector_db: VectorDB = Depends(get_vector_db),
+    tmdb_client: TMDBClient = Depends(get_tmdb_client),
+) -> RecommendationResponse:
+    async for event, payload in recommendation_events(request, llm_service, embedding_service, vector_db, tmdb_client):
+        if event == "done":
+            return payload
+    raise RuntimeError("recommendation pipeline ended without a result")
+
+
+def _sse(event: str, data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+@app.post("/api/recommend/stream")
+async def recommend_stream(
+    body: RecommendationRequest,
+    request: Request,
+    llm_service: LLMService = Depends(get_llm_service),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
+    vector_db: VectorDB = Depends(get_vector_db),
+    tmdb_client: TMDBClient = Depends(get_tmdb_client),
+) -> StreamingResponse:
+    """Same pipeline as /api/recommend, streamed as Server-Sent Events."""
+    # Rate limiting is done here rather than as a yield-dependency: on this
+    # FastAPI version those exit before a streaming body finishes, which would
+    # release the concurrency slot while the pipeline is still running.
+    slot = await rate_limiter.enforce(request)
+    events = recommendation_events(body, llm_service, embedding_service, vector_db, tmdb_client)
+    try:
+        # Pull the first event now so cooldown / circuit-breaker errors still
+        # get a real 429 status instead of an in-stream error.
+        first = await anext(events)
+    except BaseException:
+        slot.release()
+        raise
+    request_id = get_request_id()
+
+    async def body_iter() -> AsyncIterator[str]:
+        set_request_id(request_id)  # the middleware has already returned by now
+        try:
+            name, payload = first
+            while True:
+                yield _sse(name, {} if name == "done" else payload)
+                if name == "done":
+                    return
+                name, payload = await anext(events)
+        except AppError as exc:
+            logger.warning("Stream failed: %s", exc.log_message)
+            yield _sse("error", {"error": exc.public_message, "status": exc.status_code})
+        except Exception:
+            logger.exception("Unhandled error in recommendation stream")
+            yield _sse("error", {"error": "An unexpected error occurred.", "status": 500})
+        finally:
+            await events.aclose()
+            slot.release()
+
+    return StreamingResponse(
+        body_iter(),
+        media_type="text/event-stream",
+        # no-transform stops proxies (and Next's gzip) from buffering the stream.
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
-    await json_cache.set(cache_key, response.model_dump(), settings.recommendation_cache_ttl_seconds)
-    return response
+
+@app.post("/api/feedback")
+async def feedback(body: FeedbackRequest, request: Request) -> dict:
+    client_id = client_identifier(request, settings.trust_proxy_headers)
+    await feedback_limiter.check(f"feedback:{client_id}")
+    try:
+        counted = await record_vote(cache_backend, client_id, body.emotion, body.tmdb_id, body.vote)
+    except Exception:
+        logger.warning("Could not record feedback", exc_info=True)
+        counted = False
+    return {"counted": counted}

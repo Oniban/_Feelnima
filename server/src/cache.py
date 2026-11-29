@@ -16,6 +16,7 @@ class CacheBackend(Protocol):
     async def get(self, key: str) -> Optional[str]: ...
     async def set(self, key: str, value: str, ttl_seconds: int) -> None: ...
     async def set_if_absent(self, key: str, value: str, ttl_seconds: int) -> bool: ...
+    async def incr(self, key: str, amount: int, ttl_seconds: int) -> int: ...
     async def delete(self, key: str) -> None: ...
 
 
@@ -62,6 +63,23 @@ class InMemoryTTLCache:
             self._store.popitem(last=False)
         self._store[key] = (time.monotonic() + ttl_seconds, value)
         return True
+
+    # Add `amount` to an integer counter and return the new value. The TTL is
+    # set only when the counter is created (like Redis INCRBY + EXPIRE NX).
+    # Atomic w.r.t. other coroutines: there is no await between read and write.
+    async def incr(self, key: str, amount: int, ttl_seconds: int) -> int:
+        now = time.monotonic()
+        entry = self._store.get(key)
+        if entry is None or entry[0] < now:
+            expires_at, value = now + ttl_seconds, 0
+            if entry is None and len(self._store) >= self._max_entries:
+                self._store.popitem(last=False)
+        else:
+            expires_at, value = entry[0], int(entry[1])
+        value += amount
+        self._store[key] = (expires_at, str(value))
+        self._store.move_to_end(key)
+        return value
 
     # Remove a key if present (no-op if missing).
     async def delete(self, key: str) -> None:
@@ -115,6 +133,15 @@ class RedisCache:
             # cooldown think the lock is always held, blocking RAG forever.
             logger.warning("Redis SET NX failed for key=%s; failing open", key, exc_info=True)
             return True
+
+    # Atomic INCRBY; EXPIRE NX in the same MULTI so the TTL is set exactly once.
+    # Raises on backend errors: callers decide whether to fail open.
+    async def incr(self, key: str, amount: int, ttl_seconds: int) -> int:
+        async with self._client.pipeline(transaction=True) as pipe:
+            pipe.incrby(key, amount)
+            pipe.expire(key, ttl_seconds, nx=True)
+            value, _ = await pipe.execute()
+        return int(value)
 
     # Delete a key from Redis; logs and swallows any backend error instead of raising.
     async def delete(self, key: str) -> None:

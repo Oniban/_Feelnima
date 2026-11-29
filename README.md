@@ -68,7 +68,7 @@ QDRANT_HOST=https://your-cluster-id.cloud.qdrant.io:6333
 QDRANT_API_KEY=your_qdrant_api_key
 
 # ── Optional (have sensible defaults) ──────────────────
-QDRANT_COLLECTION=movies_corpus
+QDRANT_COLLECTION=movies_hybrid
 REDIS_URL=                              # leave blank for in-memory cache
 FRONTEND_ORIGINS=http://localhost:3000
 NEXT_PUBLIC_BACKEND_URL=http://server:8000
@@ -161,7 +161,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `TMDB_API_READ_ACCESS_TOKEN` | ✅ | — | TMDB v4 Read Access Token (long JWT starting with `eyJ`) |
 | `QDRANT_HOST` | ✅ | — | Qdrant cluster URL (e.g. `https://xxx.cloud.qdrant.io:6333`) |
 | `QDRANT_API_KEY` | ✅ | — | Qdrant Cloud API key |
-| `QDRANT_COLLECTION` | ❌ | `movies_corpus` | Name of the Qdrant vector collection |
+| `QDRANT_COLLECTION` | ❌ | `movies_hybrid` | Name of the Qdrant vector collection |
 | `REDIS_URL` | ❌ | — | Redis connection URL; leave empty for in-memory cache |
 | `FRONTEND_ORIGINS` | ❌ | `http://localhost:3000` | Allowed CORS origins (comma-separated) |
 | `NEXT_PUBLIC_BACKEND_URL` | ❌ | `http://server:8000` | Backend URL the frontend uses |

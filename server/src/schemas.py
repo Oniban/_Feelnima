@@ -1,9 +1,9 @@
 # Pydantic models for the recommendation API request/response
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, Field, StringConstraints
 
 class EmotionSignal(BaseModel):
-    primary_emotion: str = Field(..., examples=["melancholic"])
+    primary_emotion: str = Field(..., max_length=30, examples=["melancholic"])
     intensity: float = Field(..., ge=0.0, le=1.0, examples=[0.85])
 
 class RecommendationRequest(BaseModel):
@@ -36,3 +36,9 @@ class ErrorResponse(BaseModel):
     error: str
     request_id: str
     invalid_fields: Optional[list[str]] = None
+
+
+class FeedbackRequest(BaseModel):
+    tmdb_id: int = Field(..., gt=0)
+    emotion: str = Field(..., pattern=r"^[a-z_]{1,30}$", examples=["melancholic"])
+    vote: Literal[1, -1]

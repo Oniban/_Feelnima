@@ -6,13 +6,14 @@ import os
 os.environ["REDIS_URL"] = ""
 os.environ["GLOBAL_RAG_COOLDOWN_SECONDS"] = "0"
 os.environ["RATE_LIMIT_DAILY_QUOTA"] = "1000"
+os.environ["RATE_LIMIT_VELOCITY_MAX_REQUESTS"] = "1000"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from src import main  # noqa: E402
 from src.cache import InMemoryTTLCache, RedisCache  # noqa: E402
 from src.exceptions import RateLimitExceededError  # noqa: E402
-from src.rate_limiter import VelocityLimiter  # noqa: E402
+from src.rate_limiter import DailyQuota, VelocityLimiter  # noqa: E402
 
 
 class FakeLLM:
@@ -28,7 +29,7 @@ class FakeLLM:
 
 class FakeEmbed:
     async def embed_query(self, text):
-        return [0.0] * 4
+        return [0.0] * 4, None
 
 
 class FakeVectorDB:
@@ -105,6 +106,34 @@ def test_velocity_limiter_blocks_after_burst():
         except RateLimitExceededError:
             return
         raise AssertionError("third request should have been rate limited")
+    asyncio.run(run())
+
+
+def test_stream_emits_stages_results_reasons_done():
+    resp = client.post("/api/recommend/stream", json={"query": "stream me a heist"})
+    assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/event-stream")
+    events = [block.split("\n")[0].removeprefix("event: ") for block in resp.text.strip().split("\n\n")]
+    assert events == ["stage", "meta", "stage", "stage", "results", "reasons", "done"], events
+    # Second call is a cache hit: no stage events, reasons already attached to results.
+    cached = client.post("/api/recommend/stream", json={"query": "stream me a heist"}).text
+    assert "event: stage" not in cached and '"vibe_match_reason": "fits"' in cached
+
+
+def test_feedback_moves_movie_up_and_dedupes_votes():
+    body = {"tmdb_id": 1, "emotion": "neutral", "vote": 1}
+    assert client.post("/api/feedback", json=body).json() == {"counted": True}
+    assert client.post("/api/feedback", json=body).json() == {"counted": False}  # same client, same movie
+    assert client.post("/api/feedback", json={**body, "vote": 0}).status_code == 422
+    # The fake reranker puts movie 2 first; one upvote for movie 1 should lift it above.
+    resp = client.post("/api/recommend", json={"query": "feedback check"})
+    assert [m["tmdb_id"] for m in resp.json()["results"]] == [1, 2]
+
+
+def test_daily_quota_is_atomic_under_concurrency():
+    async def run():
+        quota = DailyQuota(InMemoryTTLCache(), daily_limit=3)
+        results = await asyncio.gather(*(quota.check_and_increment("ip") for _ in range(10)), return_exceptions=True)
+        assert sum(r is None for r in results) == 3
     asyncio.run(run())
 
 

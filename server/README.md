@@ -91,7 +91,7 @@ Deployable on Render, Railway, Fly.io, AWS ECS, or GCP Cloud Run.
 - `GEMINI_API_KEY`: API key for Gemini 3.5 Flash.
 - `TMDB_API_READ_ACCESS_TOKEN`: TMDB v4 Read Access Token (or `TMDB_API_KEY`).
 - `QDRANT_HOST` & `QDRANT_API_KEY`: Qdrant Cloud cluster endpoint & API key.
-- `QDRANT_COLLECTION`: Name of collection (default: `movies_corpus`).
+- `QDRANT_COLLECTION`: Name of collection (default: `movies_hybrid`).
 - `REDIS_URL`: (Optional) Redis connection URL for multi-replica shared cache & rate limits.
 - `FRONTEND_ORIGINS`: Comma-separated CORS allowed origins (e.g. `https://your-frontend.vercel.app`).
 

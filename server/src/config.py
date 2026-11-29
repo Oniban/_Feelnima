@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     tmdb_api_key: str = ""
     qdrant_host: str = ""
     qdrant_api_key: str = ""
-    qdrant_collection: str = "movies_corpus"
+    qdrant_collection: str = "movies_hybrid"
 
     gemini_api_key: str = ""
 

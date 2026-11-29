@@ -3,73 +3,63 @@ from __future__ import annotations
 
 import asyncio
 
-from fastembed import TextEmbedding
+from fastembed import SparseTextEmbedding, TextEmbedding
+from qdrant_client.http import models as qmodels
 
 from src.config import Settings
 from src.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-# BAAI/bge models were trained to distinguish short search queries from
-# longer indexed passages via these literal prefixes; adding them measurably
-# improves retrieval quality over embedding the raw text unprefixed.
-_QUERY_PREFIX = "query: "
-_PASSAGE_PREFIX = "passage: "
+# BGE v1.5 asymmetric retrieval: queries get this instruction, passages get
+# nothing. (The previous "query: "/"passage: " prefixes are E5's convention.)
+QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
+SPARSE_MODEL_ID = "Qdrant/bm25"
+
+Dense = list[float]
 
 
 class EmbeddingService:
-    """Thin async wrapper around FastEmbed's synchronous, CPU/GPU-bound
-    TextEmbedding model.
+    """Async wrapper around FastEmbed's dense (BGE) and sparse (BM25) models.
 
-    The ONNX model loads once per process (~0.2GB for bge-base-en-v1.5,
-    downloaded from Hugging Face on first run and cached locally after) and
-    is reused for every call — constructing this class per-request would be
-    far too slow.
+    Both ONNX models load once per process and are reused for every call;
+    inference runs in a worker thread so it never blocks the event loop.
     """
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        providers = None
-        if settings.embedding_use_gpu:
-            # Only takes effect if the `onnxruntime-gpu` package is installed
-            # (e.g. via `pip install fastembed-gpu` instead of plain
-            # `fastembed`) AND this machine has a working NVIDIA CUDA +
-            # cuDNN setup. If you don't have a CUDA-capable GPU, leave
-            # EMBEDDING_USE_GPU=false — CPU inference on this model is fast
-            # enough on its own for a corpus this size.
-            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        # Only takes effect with onnxruntime-gpu (pip install fastembed-gpu) + CUDA.
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if settings.embedding_use_gpu else None
 
-        logger.info(
-            "Loading local embedding model %s (gpu=%s)...",
-            settings.local_embedding_model_id,
-            settings.embedding_use_gpu,
-        )
-        self._model = TextEmbedding(
-            model_name=settings.local_embedding_model_id,
-            providers=providers,
-        )
-        logger.info("Local embedding model ready")
+        logger.info("Loading embedding models %s + %s...", settings.local_embedding_model_id, SPARSE_MODEL_ID)
+        self._dense = TextEmbedding(model_name=settings.local_embedding_model_id, providers=providers)
+        self._sparse = SparseTextEmbedding(model_name=SPARSE_MODEL_ID)
+        logger.info("Embedding models ready")
 
-    async def embed_query(self, text: str) -> list[float]:
-        """Embed a single search query (live /api/recommend path)."""
-        vectors = await asyncio.to_thread(self._embed_sync, [_QUERY_PREFIX + text])
-        return vectors[0]
+    async def embed_query(self, text: str) -> tuple[Dense, qmodels.SparseVector]:
+        """Dense + sparse vectors for one live search query."""
+        return await asyncio.to_thread(self._embed_query_sync, text)
 
-    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Embed a batch of documents (ingestion path)."""
-        prefixed = [_PASSAGE_PREFIX + text for text in texts]
-        return await asyncio.to_thread(self._embed_sync, prefixed)
+    async def embed_documents(self, texts: list[str]) -> tuple[list[Dense], list[qmodels.SparseVector]]:
+        """Dense + sparse vectors for a batch of documents (ingestion path)."""
+        return await asyncio.to_thread(self._embed_documents_sync, texts)
 
-    def _embed_sync(self, texts: list[str]) -> list[list[float]]:
-        # fastembed's .embed() returns a generator of numpy arrays; this runs
-        # inside a worker thread (via asyncio.to_thread above) since it's a
-        # CPU-bound blocking call and would otherwise stall the event loop —
-        # a real concern here since embed_query() runs on every live request.
-        return [vector.tolist() for vector in self._model.embed(texts)]
+    def embed_dense_sync(self, texts: list[str]) -> list[Dense]:
+        return [vector.tolist() for vector in self._dense.embed(texts)]
+
+    def _embed_query_sync(self, text: str) -> tuple[Dense, qmodels.SparseVector]:
+        dense = self.embed_dense_sync([QUERY_INSTRUCTION + text])[0]
+        # query_embed skips BM25's document-length normalisation (queries aren't documents).
+        sparse = next(iter(self._sparse.query_embed(text)))
+        return dense, _to_qdrant(sparse)
+
+    def _embed_documents_sync(self, texts: list[str]) -> tuple[list[Dense], list[qmodels.SparseVector]]:
+        return self.embed_dense_sync(texts), [_to_qdrant(s) for s in self._sparse.embed(texts)]
 
     async def aclose(self) -> None:
-        # No network connections or file handles to release — the ONNX
-        # runtime session is cleaned up on garbage collection. This method
-        # exists only so main.py's lifespan cleanup loop can treat this
-        # service the same way as LLMService/VectorDB/TMDBClient.
+        # Nothing to release; exists so main.py's lifespan loop can treat all services alike.
         pass
+
+
+def _to_qdrant(sparse) -> qmodels.SparseVector:
+    return qmodels.SparseVector(indices=sparse.indices.tolist(), values=sparse.values.tolist())

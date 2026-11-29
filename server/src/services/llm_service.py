@@ -181,9 +181,13 @@ class LLMService:
         response_schema: Optional[dict] = None,
     ) -> str:
         model = self.settings.llm_model_id
-        generation_config = {
+        generation_config: dict = {
             "temperature": temperature,
             "maxOutputTokens": max_output_tokens,
+            # Thinking tokens count against maxOutputTokens: with thinking on,
+            # flash models spent ~130 of 140 tokens thinking and the synthesized
+            # query came back truncated after 6 words. These tasks don't need it.
+            "thinkingConfig": {"thinkingBudget": 0},
         }
         if response_schema is not None:
             generation_config["responseMimeType"] = "application/json"

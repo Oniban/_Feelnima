@@ -1,4 +1,5 @@
 import asyncio
+from typing import Literal
 
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
@@ -12,6 +13,11 @@ from src.logging_config import get_logger
 logger = get_logger(__name__)
 
 _RETRYABLE_SERVER_STATUS = {429, 500, 502, 503, 504}
+
+# Named vectors in the collection (created by scripts/ingest_tmdb.py).
+DENSE_VECTOR = "dense"
+SPARSE_VECTOR = "bm25"
+SearchMode = Literal["hybrid", "dense", "sparse"]
 
 
 class VectorDBNotConfiguredError(RuntimeError):
@@ -47,46 +53,42 @@ class VectorDB:
 
     async def search(
         self,
-        query_vector: list[float],
+        query: tuple[list[float], qmodels.SparseVector],
         target_genre: str | None = None,
         limit: int = 10,
+        mode: SearchMode = "hybrid",
     ) -> list[dict]:
-        """Cosine similarity search; optional payload filter on ``genres`` array."""
+        """Search the collection. ``hybrid`` fuses dense (semantic) and BM25
+        (keyword) rankings with Reciprocal Rank Fusion; ``dense``/``sparse``
+        run one side alone (used by scripts/evaluate.py for ablations)."""
+        dense, sparse = query
         query_filter = None
         if target_genre:
             # Payload stores TMDB genre names (e.g. "Mystery"); title-case user input.
-            target_genre = target_genre.strip().title()
             query_filter = qmodels.Filter(
-                must=[
-                    qmodels.FieldCondition(
-                        key="genres",
-                        match=qmodels.MatchAny(any=[target_genre]),
-                    )
-                ]
+                must=[qmodels.FieldCondition(key="genres", match=qmodels.MatchAny(any=[target_genre.strip().title()]))]
             )
-        # Main search query
+        kwargs: dict
+        if mode == "hybrid":
+            # Each side over-fetches so RRF has enough overlap to work with.
+            kwargs = {
+                "prefetch": [
+                    qmodels.Prefetch(query=dense, using=DENSE_VECTOR, filter=query_filter, limit=limit * 2),
+                    qmodels.Prefetch(query=sparse, using=SPARSE_VECTOR, filter=query_filter, limit=limit * 2),
+                ],
+                "query": qmodels.FusionQuery(fusion=qmodels.Fusion.RRF),
+            }
+        else:
+            kwargs = {
+                "query": dense if mode == "dense" else sparse,
+                "using": DENSE_VECTOR if mode == "dense" else SPARSE_VECTOR,
+                "query_filter": query_filter,
+            }
         results = await self._with_retry(
-            lambda: self.client.query_points(
-                collection_name=self.settings.qdrant_collection,
-                query=query_vector,
-                query_filter=query_filter,
-                limit=limit,
-            )
+            lambda: self.client.query_points(collection_name=self.settings.qdrant_collection, limit=limit, **kwargs)
         )
         return [{"payload": hit.payload or {}, "score": hit.score} for hit in results.points]
-    # Makes sure the collection exists if not creates it
-    async def ensure_collection(self, vector_size: int) -> None:
-        """Create the configured collection if it does not exist (ingestion / ops)."""
-        collections = await self._with_retry(lambda: self.client.get_collections())
-        names = {item.name for item in collections.collections}
-        if self.settings.qdrant_collection in names:
-            return
-        await self._with_retry(
-            lambda: self.client.create_collection(
-                collection_name=self.settings.qdrant_collection,
-                vectors_config=qmodels.VectorParams(size=vector_size, distance=qmodels.Distance.COSINE),
-            )
-        )
+
     # Rate Limiting the db search
     @staticmethod
     async def _with_retry(operation, max_retries: int = 2, base_delay: float = 0.3):
