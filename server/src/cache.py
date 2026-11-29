@@ -111,8 +111,10 @@ class RedisCache:
         try:
             return bool(await self._client.set(key, value, ex=ttl_seconds, nx=True))
         except Exception:
-            logger.warning("Redis SET NX failed for key=%s", key, exc_info=True)
-            return False
+            # Fail open: returning False here would make the global RAG
+            # cooldown think the lock is always held, blocking RAG forever.
+            logger.warning("Redis SET NX failed for key=%s; failing open", key, exc_info=True)
+            return True
 
     # Delete a key from Redis; logs and swallows any backend error instead of raising.
     async def delete(self, key: str) -> None:

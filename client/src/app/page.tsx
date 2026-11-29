@@ -24,14 +24,25 @@ export default function Home() {
     retryAfter?: number;
   }>({ isOpen: false });
 
+  const [statusChecked, setStatusChecked] = useState(false);
+
   // Run system status check on mount
   useEffect(() => {
     async function performSystemChecks() {
       const status = await checkApiStatus();
       setApiStatus(status);
+      setStatusChecked(true);
     }
     performSystemChecks();
   }, []);
+
+  const ragStatusLabel = !statusChecked
+    ? "Checking..."
+    : apiStatus.gemini_available
+      ? "Operational"
+      : apiStatus.is_rate_limited || apiStatus.global_rag_retry_after
+        ? "Rate Limited"
+        : "Offline";
 
   return (
     <HeroAscii
@@ -108,7 +119,7 @@ export default function Home() {
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 items-baseline">
                   <span className="whitespace-nowrap">Status:</span>
                   <span className={`text-right ${apiStatus.gemini_available ? "text-cyan-400 font-bold" : "text-amber-400 font-bold"}`}>
-                    {apiStatus.gemini_available ? "Operational" : "Rate Limited"}
+                    {ragStatusLabel}
                   </span>
                 </div>
               </div>
@@ -129,12 +140,14 @@ export default function Home() {
                   setRateLimitState({
                     isOpen: true,
                     message: "Gemini API is currently rate limited or unavailable. Click below to use Normal Mode.",
+                    retryAfter: apiStatus.global_rag_retry_after ?? apiStatus.gemini_retry_after ?? undefined,
                   })
                 }
-                className="w-full flex items-center justify-center gap-2 py-3 bg-amber-500/20 border border-amber-500/40 text-amber-400 font-bold text-xs hover:bg-amber-500/30 transition-colors"
+                disabled={!statusChecked}
+                className="w-full flex items-center justify-center gap-2 py-3 bg-amber-500/20 border border-amber-500/40 text-amber-400 font-bold text-xs hover:bg-amber-500/30 transition-colors disabled:opacity-50"
               >
                 <AlertTriangle size={14} />
-                <span>RAG MODE (RATE LIMITED - CLICK FOR INFO)</span>
+                <span>RAG MODE ({ragStatusLabel.toUpperCase()}{statusChecked ? " - CLICK FOR INFO" : ""})</span>
               </button>
             )}
           </div>

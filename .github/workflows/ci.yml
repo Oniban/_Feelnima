@@ -30,7 +30,12 @@ jobs:
 
       - name: Python Syntax & Compilation Check
         run: |
-          python -m compileall src/
+          python -m compileall src/ scripts/
+
+      - name: Run Tests
+        run: |
+          pip install pytest
+          python -m pytest tests -q
 
   frontend-ci:
     name: Frontend Validation & Build

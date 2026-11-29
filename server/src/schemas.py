@@ -1,15 +1,19 @@
 # Pydantic models for the recommendation API request/response
-from typing import Optional
-from pydantic import BaseModel, Field
+from typing import Annotated, Optional
+from pydantic import BaseModel, Field, StringConstraints
 
 class EmotionSignal(BaseModel):
     primary_emotion: str = Field(..., examples=["melancholic"])
     intensity: float = Field(..., ge=0.0, le=1.0, examples=[0.85])
 
 class RecommendationRequest(BaseModel):
-    query: str = Field(..., min_length=1, examples=["I want a slow, rainy mystery"])
+    # Bounded so one request can't send an arbitrarily large prompt to Gemini;
+    # 1200 matches the client textarea's maxLength.
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)] = Field(
+        ..., examples=["I want a slow, rainy mystery"]
+    )
     emotion_signal: Optional[EmotionSignal] = None
-    target_genre: Optional[str] = None
+    target_genre: Optional[Annotated[str, StringConstraints(max_length=40)]] = None
 
 class MovieRecommendation(BaseModel):
     tmdb_id: int

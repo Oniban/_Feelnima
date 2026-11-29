@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import time
 from typing import Optional
 
 import httpx
@@ -252,7 +253,7 @@ class LLMService:
         if last_status_code == 429 and self.cache_backend is not None:
             ttl = int(max(1.0, last_retry_after))
             logger.warning("Gemini 429 rate limit encountered; writing circuit breaker flag for %ds", ttl)
-            await self.cache_backend.set("llm:gemini_rate_limited_until", "1", ttl)
+            await self.cache_backend.set("llm:gemini_rate_limited_until", str(time.time() + ttl), ttl)
 
         raise UpstreamServiceError(
             "Our AI service is temporarily unavailable. Please try again shortly.",

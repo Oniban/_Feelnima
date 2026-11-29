@@ -27,7 +27,7 @@ export interface RecommendationResponse {
 export interface ApiStatus {
   gemini_available: boolean;
   is_rate_limited: boolean;
-  rate_limited_until?: number | null;
+  gemini_retry_after?: number | null;
   global_rag_retry_after?: number | null;
   gemini_configured: boolean;
   qdrant_configured: boolean;
@@ -198,7 +198,9 @@ function scoreMovie(
   return score;
 }
 
-const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY || "64bb79e2f34dfd3377c89804293edbd3";
+// Optional. Without it Normal Mode uses the bundled local corpus. NEXT_PUBLIC_
+// values ship to the browser, so only ever put a read-only v3 key here.
+const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
 
 const EMOTION_TO_TMDB_GENRES: Record<string, number[]> = {
   melancholic: [18, 10749], // Drama, Romance
@@ -261,17 +263,17 @@ export async function fetchNormalModeRecommendations(input: {
   const emotion = input.emotion_signal.primary_emotion || "neutral";
   const targetGenreId = input.target_genre ? GENRE_NAME_TO_ID[input.target_genre.toLowerCase()] : undefined;
 
-  let genreIds = EMOTION_TO_TMDB_GENRES[emotion] || [18];
-  if (targetGenreId) {
-    genreIds = [targetGenreId, ...genreIds.filter((id) => id !== targetGenreId)];
-  }
+  // TMDB with_genres: "," means AND, "|" means OR. An explicit genre filter
+  // must match; otherwise any of the mood's genres will do.
+  const genresParam = targetGenreId
+    ? String(targetGenreId)
+    : (EMOTION_TO_TMDB_GENRES[emotion] || [18]).join("|");
 
   try {
-    const genresParam = genreIds.join(",");
-    const [res1, res2] = await Promise.all([
-      fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=1`),
-      fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=2`),
-    ]);
+    if (!TMDB_API_KEY) throw new Error("NEXT_PUBLIC_TMDB_API_KEY not set");
+    const discoverUrl = (page: number) =>
+      `https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=${page}`;
+    const [res1, res2] = await Promise.all([fetch(discoverUrl(1)), fetch(discoverUrl(2))]);
 
     if (res1.ok) {
       const data1 = await res1.json();
@@ -299,11 +301,20 @@ export async function fetchNormalModeRecommendations(input: {
             genres: genres.length > 0 ? genres : ["Drama"],
             poster_path: m.poster_path || null,
             tagline: "",
-            vote_average: m.vote_average || 7.5,
+            vote_average: m.vote_average ?? null,
             release_date: m.release_date || "",
             vibe_match_reason: null,
           };
         });
+
+        // Discover only filters by genre; float movies whose title/overview
+        // mention the user's words to the top (stable sort keeps popularity order).
+        const queryWords = tokenize(input.query);
+        const overlap = (m: MovieRecommendation) => {
+          const text = `${m.title} ${m.overview}`.toLowerCase();
+          return queryWords.filter((w) => text.includes(w)).length;
+        };
+        mappedResults.sort((a, b) => overlap(b) - overlap(a));
 
         return {
           synthesized_query: "",

@@ -24,11 +24,9 @@ export function MovieCard({ movie, index, mode = "rag", onSelect }: MovieCardPro
     setPosterUrl(initialPosterUrl);
   }, [initialPosterUrl]);
 
-  const releaseYear = movie.release_date
-    ? new Date(movie.release_date).getFullYear()
-    : "N/A";
+  const releaseYear = movie.release_date?.slice(0, 4) || "N/A";
 
-  const ratingText = movie.vote_average ? movie.vote_average.toFixed(1) : "8.0";
+  const ratingText = movie.vote_average ? movie.vote_average.toFixed(1) : "N/A";
 
   const handleCardClick = () => {
     if (onSelect) {
@@ -108,8 +106,9 @@ export function MovieCard({ movie, index, mode = "rag", onSelect }: MovieCardPro
         </div>
 
         {/* Action Bar */}
+        {/* No onClick: the click bubbles to the article (a handler here fired onSelect twice). */}
         <button
-          onClick={handleCardClick}
+          type="button"
           className="w-full flex items-center justify-center gap-2 py-2 text-xs font-mono text-white bg-transparent border border-white/30 group-hover:bg-white group-hover:text-black transition-all duration-200"
         >
           <Film className="w-3.5 h-3.5" />

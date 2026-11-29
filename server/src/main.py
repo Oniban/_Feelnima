@@ -89,12 +89,9 @@ async def request_context_middleware(request: Request, call_next):
     request_id = new_request_id()
     token = set_request_id(request_id)
     start = time.monotonic()
-    try:
-        response = await call_next(request)
-    except Exception:
-        reset_request_id(token)
-        raise
-    reset_request_id(token)
+    # On an unhandled exception the id is deliberately left set, so the outer
+    # 500 handler (which runs after this middleware) can still report it.
+    response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
     logger.info(
         "%s %s -> %d (%.1fms)",
@@ -103,7 +100,18 @@ async def request_context_middleware(request: Request, call_next):
         response.status_code,
         (time.monotonic() - start) * 1000,
     )
+    reset_request_id(token)
     return response
+
+
+def _seconds_until(raw_timestamp: str | None) -> int | None:
+    """Seconds until a cached epoch timestamp, or None if absent/unparseable."""
+    if raw_timestamp is None:
+        return None
+    try:
+        return max(1, round(float(raw_timestamp) - time.time()))
+    except ValueError:
+        return None
 
 # Concurrency slot is always released afterthe response is sent (or the request fails)
 async def rate_limit_dependency(request: Request):
@@ -129,13 +137,7 @@ async def enforce_global_rag_budget() -> None:
     if acquired:
         return
 
-    raw_allowed_at = await cache_backend.get(GLOBAL_RAG_BUDGET_KEY)
-    retry_after = cooldown_seconds
-    if raw_allowed_at is not None:
-        try:
-            retry_after = max(1, round(float(raw_allowed_at) - now))
-        except ValueError:
-            retry_after = cooldown_seconds
+    retry_after = _seconds_until(await cache_backend.get(GLOBAL_RAG_BUDGET_KEY)) or cooldown_seconds
 
     raise RateLimitExceededError(
         public_message=(
@@ -161,20 +163,14 @@ async def health() -> dict:
 
 @app.get("/api/status")
 async def status() -> dict:
-    rate_limited_until = await cache_backend.get("llm:gemini_rate_limited_until")
-    is_rate_limited = rate_limited_until is not None
-    global_rag_allowed_at = await cache_backend.get(GLOBAL_RAG_BUDGET_KEY)
-    global_rag_retry_after = None
-    if global_rag_allowed_at is not None:
-        try:
-            global_rag_retry_after = max(1, round(float(global_rag_allowed_at) - time.time()))
-        except ValueError:
-            global_rag_retry_after = settings.global_rag_cooldown_seconds
+    raw_rate_limited_until = await cache_backend.get("llm:gemini_rate_limited_until")
+    is_rate_limited = raw_rate_limited_until is not None
+    global_rag_retry_after = _seconds_until(await cache_backend.get(GLOBAL_RAG_BUDGET_KEY))
     gemini_configured = bool(settings.gemini_api_key)
     return {
         "gemini_available": gemini_configured and not is_rate_limited and global_rag_retry_after is None,
         "is_rate_limited": is_rate_limited,
-        "rate_limited_until": rate_limited_until,
+        "gemini_retry_after": _seconds_until(raw_rate_limited_until),
         "global_rag_retry_after": global_rag_retry_after,
         "gemini_configured": gemini_configured,
         "qdrant_configured": bool(settings.qdrant_host and settings.qdrant_api_key),
@@ -216,7 +212,7 @@ async def recommend(
         logger.warning("Gemini rate limit circuit breaker active; failing fast")
         raise RateLimitExceededError(
             public_message="We've hit our AI provider's free-tier limit — try again in about a minute.",
-            retry_after=60.0,
+            retry_after=_seconds_until(rate_limited_until) or 60,
             log_message="Circuit breaker active: Gemini rate limit flag set in cache",
         )
 

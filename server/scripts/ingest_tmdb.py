@@ -36,18 +36,20 @@ def _export_url_for(date: datetime) -> str:
 
 def _download_and_filter(url: str, min_popularity: float, max_ids: int | None) -> list[int]:
     # This function doesnt block the event loop, it uses stream-decompress called via asyncio.to_thread in fetch_candidate_ids
-    ids: list[int] = []
+    # The export is ordered by id, not popularity, so collect every match and
+    # take the most popular ones; stopping early would just keep the oldest ids.
+    matches: list[tuple[float, int]] = []
     with urllib.request.urlopen(url, timeout=60) as response:
         with gzip.GzipFile(fileobj=response) as gz:
             for raw_line in gz:
                 if not raw_line.strip():
                     continue
                 item = json.loads(raw_line)
-                if item.get("popularity", 0.0) >= min_popularity:
-                    ids.append(int(item["id"]))
-                    if max_ids and len(ids) >= max_ids:
-                        break
-    return ids
+                popularity = item.get("popularity", 0.0)
+                if popularity >= min_popularity:
+                    matches.append((popularity, int(item["id"])))
+    matches.sort(reverse=True)
+    return [movie_id for _, movie_id in matches[:max_ids or None]]
 
 async def fetch_candidate_ids(min_popularity: float, max_ids: int | None = None) -> list[int]:
     now = datetime.now(timezone.utc)

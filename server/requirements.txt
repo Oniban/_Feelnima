@@ -5,3 +5,4 @@ httpx==0.28.1
 qdrant-client==1.18.0
 fastembed==0.8.0
 python-dotenv==1.1.1
+redis==8.0.1

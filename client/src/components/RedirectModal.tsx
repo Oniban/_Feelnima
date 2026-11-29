@@ -46,9 +46,7 @@ export function RedirectModal({ movie, onClose, mode = "rag" }: RedirectModalPro
     window.open(imdbUrl, "_blank", "noopener,noreferrer");
   };
 
-  const releaseYear = movie.release_date
-    ? new Date(movie.release_date).getFullYear()
-    : null;
+  const releaseYear = movie.release_date?.slice(0, 4) || null;
 
   return (
     <AnimatePresence>
@@ -117,7 +115,7 @@ export function RedirectModal({ movie, onClose, mode = "rag" }: RedirectModalPro
                     {releaseYear}
                   </span>
                 )}
-                {movie.vote_average && (
+                {!!movie.vote_average && (
                   <span className="flex items-center gap-1 text-yellow-300 font-bold border border-white/20 px-2 py-0.5">
                     <Star size={13} className="fill-yellow-400 stroke-yellow-400" />
                     {movie.vote_average.toFixed(1)} / 10
@@ -146,7 +144,7 @@ export function RedirectModal({ movie, onClose, mode = "rag" }: RedirectModalPro
           {/* Overview */}
           {movie.overview && (
             <div className="mb-6 text-xs text-white/70 leading-relaxed font-sans border-b border-white/10 pb-4">
-              <h4 className="font-mono text-white/50 uppercase tracking-widest text-[10px] mb-1">SYNPOSIS</h4>
+              <h4 className="font-mono text-white/50 uppercase tracking-widest text-[10px] mb-1">SYNOPSIS</h4>
               <p className="line-clamp-3">{movie.overview}</p>
             </div>
           )}
