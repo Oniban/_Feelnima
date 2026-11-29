@@ -71,6 +71,7 @@ export function MovieGrid({
             movie={movie}
             index={index}
             mode={mode}
+            emotion={emotion}
             onSelect={onSelectMovie}
           />
         ))}

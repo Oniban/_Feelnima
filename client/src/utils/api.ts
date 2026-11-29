@@ -81,54 +81,87 @@ export async function checkApiStatus(): Promise<ApiStatus> {
   }
 }
 
-export async function fetchRecommendations(input: {
-  query: string;
-  emotion_signal: EmotionSignal;
-  target_genre?: string;
-}) {
-  const response = await fetch("/api/recommend", {
+async function toApiError(response: Response): Promise<ApiError> {
+  let errorText = "Recommendation request failed";
+  try {
+    const rawText = await response.text();
+    try {
+      const data = JSON.parse(rawText);
+      if (data && data.error) {
+        errorText = data.error;
+      } else if (data && data.detail) {
+        errorText = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+      } else if (rawText) {
+        errorText = rawText;
+      }
+    } catch {
+      if (rawText) errorText = rawText;
+    }
+  } catch {
+    // ignore read error fallback
+  }
+
+  const retryHeader = response.headers.get("retry-after");
+  const retryAfter = retryHeader ? parseInt(retryHeader, 10) : undefined;
+  const lowerMsg = errorText.toLowerCase();
+  const isRateLimit =
+    response.status === 429 ||
+    lowerMsg.includes("rate limit") ||
+    lowerMsg.includes("too quickly") ||
+    lowerMsg.includes("quota");
+
+  return new ApiError(errorText, response.status, isRateLimit, retryAfter);
+}
+
+export interface StreamHandlers {
+  stage?: (data: { stage: string }) => void;
+  meta?: (data: { synthesized_query: string; detected_emotion: EmotionSignal }) => void;
+  results?: (data: { results: MovieRecommendation[] }) => void;
+  reasons?: (data: { reasons: Record<string, string> }) => void;
+}
+
+// POST + Server-Sent Events. (EventSource can't POST, so the stream is parsed by hand.)
+// Events arrive in order: stage* -> meta -> results -> reasons -> done, or `error`.
+// Lines starting with ":" are keepalive comments; they have no `event:` and are skipped.
+export async function streamRecommendations(
+  input: { query: string; emotion_signal: EmotionSignal; target_genre?: string },
+  handlers: StreamHandlers,
+): Promise<void> {
+  const response = await fetch("/api/recommend/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+  if (!response.ok || !response.body) throw await toApiError(response);
 
-  if (!response.ok) {
-    let errorText = "Recommendation request failed";
-    try {
-      const rawText = await response.text();
-      try {
-        const data = JSON.parse(rawText);
-        if (data && data.error) {
-          errorText = data.error;
-        } else if (data && data.detail) {
-          errorText = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
-        } else if (rawText) {
-          errorText = rawText;
-        }
-      } catch {
-        if (rawText) {
-          errorText = rawText;
-        }
-      }
-    } catch {
-      // ignore read error fallback
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    // The server always ends with `done` or `error`; anything else is a dropped connection.
+    if (done) throw new ApiError("The connection closed before results finished loading. Please try again.", 502);
+    buffer += value;
+    let boundary;
+    while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1];
+      const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "{}");
+      if (event === "error") throw new ApiError(data.error, data.status, data.status === 429);
+      if (event === "done") return;
+      handlers[event as keyof StreamHandlers]?.(data);
     }
-
-    const retryHeader = response.headers.get("retry-after");
-    const retryAfter = retryHeader ? parseInt(retryHeader, 10) : undefined;
-    const lowerMsg = errorText.toLowerCase();
-
-    const isRateLimit =
-      response.status === 429 ||
-      lowerMsg.includes("rate limit") ||
-      lowerMsg.includes("too quickly") ||
-      lowerMsg.includes("quota") ||
-      lowerMsg.includes("gemini");
-
-    throw new ApiError(errorText || "Recommendation request failed", response.status, isRateLimit, retryAfter);
   }
+}
 
-  return response.json() as Promise<RecommendationResponse>;
+export async function sendFeedback(input: { tmdb_id: number; emotion: string; vote: 1 | -1 }): Promise<boolean> {
+  const response = await fetch("/api/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw await toApiError(response);
+  return (await response.json()).counted;
 }
 
 const COMMON_STOP_WORDS = new Set([

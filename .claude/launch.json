@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "server",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd server && REDIS_URL= exec .venv/bin/python -m uvicorn src.main:app --port 8000"],
+      "port": 8000
+    },
+    {
+      "name": "client",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd client && exec npm run dev"],
+      "port": 3000
+    }
+  ]
+}

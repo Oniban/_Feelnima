@@ -137,6 +137,22 @@ def test_daily_quota_is_atomic_under_concurrency():
     asyncio.run(run())
 
 
+def test_stream_sends_keepalive_while_a_stage_is_slow():
+    class SlowLLM(FakeLLM):
+        async def synthesize_search_query(self, query, emotion):
+            await asyncio.sleep(0.3)
+            return f"synth:{query}"
+
+    main.app.dependency_overrides[main.get_llm_service] = SlowLLM
+    old, main.SSE_KEEPALIVE_SECONDS = main.SSE_KEEPALIVE_SECONDS, 0.05
+    try:
+        text = client.post("/api/recommend/stream", json={"query": "slow upstream"}).text
+    finally:
+        main.SSE_KEEPALIVE_SECONDS = old
+        main.app.dependency_overrides[main.get_llm_service] = FakeLLM
+    assert ": keepalive" in text and text.rstrip().endswith("data: {}")  # still finishes with `done`
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

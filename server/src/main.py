@@ -354,6 +354,9 @@ async def recommend(
     raise RuntimeError("recommendation pipeline ended without a result")
 
 
+SSE_KEEPALIVE_SECONDS = 15
+
+
 def _sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
@@ -384,13 +387,21 @@ async def recommend_stream(
 
     async def body_iter() -> AsyncIterator[str]:
         set_request_id(request_id)  # the middleware has already returned by now
+        pending: asyncio.Task | None = None
         try:
             name, payload = first
             while True:
                 yield _sse(name, {} if name == "done" else payload)
                 if name == "done":
                     return
-                name, payload = await anext(events)
+                # A slow Gemini call can leave the stream silent for 30s+, and
+                # proxies (Next's dev proxy, nginx, cloud LBs) drop idle
+                # connections around 30-60s. Send an SSE comment every 15s.
+                pending = asyncio.ensure_future(anext(events))
+                while not (await asyncio.wait({pending}, timeout=SSE_KEEPALIVE_SECONDS))[0]:
+                    yield ": keepalive\n\n"
+                name, payload = pending.result()
+                pending = None
         except AppError as exc:
             logger.warning("Stream failed: %s", exc.log_message)
             yield _sse("error", {"error": exc.public_message, "status": exc.status_code})
@@ -398,6 +409,9 @@ async def recommend_stream(
             logger.exception("Unhandled error in recommendation stream")
             yield _sse("error", {"error": "An unexpected error occurred.", "status": 500})
         finally:
+            if pending is not None:  # client went away mid-stage: stop the pipeline
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
             await events.aclose()
             slot.release()
 

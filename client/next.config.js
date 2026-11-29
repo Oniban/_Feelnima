@@ -13,6 +13,14 @@ const nextConfig = {
     const backend = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
     return [
       {
+        source: "/api/recommend/stream",
+        destination: `${backend}/api/recommend/stream`,
+      },
+      {
+        source: "/api/feedback",
+        destination: `${backend}/api/feedback`,
+      },
+      {
         source: "/api/recommend",
         destination: `${backend}/api/recommend`,
       },

@@ -1,17 +1,32 @@
 "use client";
 
 import React from "react";
-import { MovieRecommendation } from "@/utils/api";
-import { Star, Play, ExternalLink, Film } from "lucide-react";
+import { MovieRecommendation, sendFeedback } from "@/utils/api";
+import { Star, Play, ExternalLink, Film, ThumbsUp, ThumbsDown } from "lucide-react";
 
 interface MovieCardProps {
   movie: MovieRecommendation;
   index: number;
   mode?: "normal" | "rag";
+  emotion?: string;
   onSelect?: (movie: MovieRecommendation) => void;
 }
 
-export function MovieCard({ movie, index, mode = "rag", onSelect }: MovieCardProps) {
+export function MovieCard({ movie, index, mode = "rag", emotion = "neutral", onSelect }: MovieCardProps) {
+  const [vote, setVote] = React.useState<1 | -1 | null>(null);
+
+  // Votes feed the server-side ranking for this emotion (see server/src/feedback.py).
+  async function handleVote(event: React.MouseEvent, value: 1 | -1) {
+    event.stopPropagation(); // don't open the details modal
+    if (vote !== null) return;
+    setVote(value);
+    try {
+      await sendFeedback({ tmdb_id: movie.tmdb_id, emotion, vote: value });
+    } catch {
+      setVote(null); // let the user retry
+    }
+  }
+
   const initialPosterUrl = movie.poster_path
     ? movie.poster_path.startsWith("http")
       ? movie.poster_path
@@ -106,6 +121,37 @@ export function MovieCard({ movie, index, mode = "rag", onSelect }: MovieCardPro
         </div>
 
         {/* Action Bar */}
+        {mode === "rag" && (
+          <div className="flex items-center justify-between gap-2 mb-3 text-[10px] text-white/50">
+            <span>{vote === null ? "GOOD MATCH FOR YOUR MOOD?" : "THANKS - THIS TUNES FUTURE RESULTS"}</span>
+            <div className="flex gap-1.5">
+              {([1, -1] as const).map((value) => {
+                const Icon = value === 1 ? ThumbsUp : ThumbsDown;
+                const active = vote === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-label={value === 1 ? "Good match" : "Bad match"}
+                    aria-pressed={active}
+                    disabled={vote !== null}
+                    onClick={(event) => handleVote(event, value)}
+                    className={`p-1.5 border transition-colors disabled:cursor-default ${
+                      active
+                        ? value === 1
+                          ? "border-emerald-400 text-emerald-400 bg-emerald-400/10"
+                          : "border-red-400 text-red-400 bg-red-400/10"
+                        : "border-white/20 text-white/60 hover:border-white hover:text-white disabled:opacity-40 disabled:hover:border-white/20"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* No onClick: the click bubbles to the article (a handler here fired onSelect twice). */}
         <button
           type="button"

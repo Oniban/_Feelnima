@@ -9,6 +9,7 @@ FeelNima is an emotion-driven movie recommendation engine featuring a **Dual-Eng
 - [Prerequisites](#prerequisites)
 - [Quick Start with Docker (Recommended)](#quick-start-with-docker-recommended)
 - [Quick Start without Docker](#quick-start-without-docker)
+- [Setting Up on a New Machine (Ingest, Eval, GPU)](#setting-up-on-a-new-machine-ingest-eval-gpu)
 - [Environment Variables](#environment-variables)
 - [Key Features & Architecture](#key-features--architecture)
 - [API Endpoints](#api-endpoints)
@@ -138,16 +139,97 @@ uvicorn src.main:app --reload --port 8000
 ```bash
 cd client
 npm install
-
-# Create client/.env from client/.env.example
-cp .env.example .env
-
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-> **Note:** When running without Docker, set `NEXT_PUBLIC_BACKEND_URL=http://localhost:8000` in `client/.env`.
+> **Note:** The frontend proxies `/api/*` to `NEXT_PUBLIC_BACKEND_URL`, which defaults to `http://localhost:8000`, so no `client/.env` is needed locally. Optionally set `NEXT_PUBLIC_TMDB_API_KEY` (a read-only TMDB v3 key) in `client/.env` to give Normal Mode live TMDB results; without it Normal Mode uses the bundled corpus.
+
+---
+
+## Setting Up on a New Machine (Ingest, Eval, GPU)
+
+Use this to move the heavy jobs (building the vector index, running the evaluation) to a stronger machine. Qdrant, TMDB and Gemini are all cloud services, so any machine with the same keys works against the same index.
+
+### 1. Clone and install the backend
+
+```bash
+git clone https://github.com/Oniban/_Feelnima.git
+cd _Feelnima/server
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install pytest   # for the test suite
+```
+
+### 2. Configure `server/.env`
+
+```bash
+cp .env.example .env
+```
+
+Fill in `GEMINI_API_KEY`, `TMDB_API_READ_ACCESS_TOKEN`, `QDRANT_HOST`, `QDRANT_API_KEY`, and make sure:
+
+```env
+QDRANT_COLLECTION=movies_hybrid   # hybrid dense + BM25 layout; the old movies_corpus collection won't work
+REDIS_URL=                        # leave empty unless you have a reachable Redis; in-memory cache is used instead
+```
+
+### 3. (Optional) Use an NVIDIA GPU for embeddings
+
+Only the dense BGE model runs on the GPU (BM25 is plain tokenization). BGE-base needs well under 1 GB of VRAM, so any recent NVIDIA card with 4 GB+ (e.g. an RTX 3050 6 GB) is plenty. Requires an NVIDIA driver plus CUDA 12 and cuDNN 9, which current `onnxruntime-gpu` builds expect. Swap the ONNX runtime for the GPU build; don't install both:
+
+```bash
+pip uninstall -y fastembed onnxruntime
+pip install fastembed-gpu==0.8.0
+```
+
+Check that ONNX Runtime can see the GPU; the list must include `CUDAExecutionProvider`:
+
+```bash
+python -c "import onnxruntime as ort; print(ort.get_available_providers())"
+```
+
+Then add `EMBEDDING_USE_GPU=true` to `server/.env`. If CUDA isn't set up correctly, embedding silently falls back to the CPU, which still works, just slower. On a modern laptop CPU (e.g. a 12th-gen Intel HX) the CPU path is also fine.
+
+> **Windows:** activate the venv with `.venv\Scripts\activate` instead of `source .venv/bin/activate`; the other commands are the same. Vectors made on a GPU are compatible with queries embedded on a CPU (same model), so the deployed backend can stay CPU-only.
+
+A GPU is a nice-to-have, not a requirement: the corpus is ~1,200 movies and a CPU-only ingest takes roughly 10 minutes on a laptop, as long as nothing else heavy (dev servers, builds) is running.
+
+### 4. Build or top up the vector index
+
+```bash
+python scripts/ingest_tmdb.py --max-ids 3000
+```
+
+- Takes every TMDB movie with popularity ≥ 10 (about 1,200 today; `--max-ids` is a cap, not a target), keeping the most popular first.
+- Safe to re-run: points are upserted by TMDB id. If the log ends with `N batch(es) failed`, re-run the same command to fill them in.
+
+Check the point count afterwards:
+
+```bash
+python -c "import asyncio; from src.config import get_settings; from qdrant_client import AsyncQdrantClient as C; s=get_settings(); print(asyncio.run(C(url=s.qdrant_host, api_key=s.qdrant_api_key).count(s.qdrant_collection)).count)"
+```
+
+### 5. Run the evaluation
+
+```bash
+python scripts/evaluate.py
+```
+
+- Prints a warning for any labelled title that isn't in the index (re-run step 4 if many are missing).
+- Makes about 100 Gemini calls the first time (one synthesis + one rerank per query) and caches them in `eval/llm_cache.json`, so re-runs are free and repeatable. Delete that file to re-query Gemini.
+- Writes `eval/results.md` (the summary table) and `eval/per_query.json`. Paste the table into the [Evaluation](#evaluation) section below.
+- If the log shows `Reranking call failed` or `Query synthesis failed`, Gemini fell back for that query; delete `eval/llm_cache.json` and re-run when Gemini is healthy so fallbacks aren't cached as results.
+
+### 6. Run the tests and the app
+
+```bash
+python -m pytest tests -q                      # backend, uses fakes (no API calls)
+uvicorn src.main:app --port 8000               # backend
+cd ../client && npm install && npm run dev     # frontend on http://localhost:3000
+```
 
 ---
 
@@ -204,8 +286,11 @@ See [`server/.env.example`](server/.env.example) for the full list of backend-sp
 
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `/api/status` | `GET` | Returns Gemini API status (`gemini_available`, `is_rate_limited`, `rate_limited_until`) |
-| `/api/recommend` | `POST` | Executes full RAG recommendation pipeline |
+| `/api/status` | `GET` | Returns Gemini API status (`gemini_available`, `is_rate_limited`, `gemini_retry_after`) |
+| `/api/recommend` | `POST` | Executes full RAG recommendation pipeline, returns JSON |
+| `/api/recommend/stream` | `POST` | Same pipeline as Server-Sent Events: `stage` → `meta` → `results` → `reasons` → `done` (or `error`), with `: keepalive` comments every 15s |
+| `/api/feedback` | `POST` | Thumbs up/down `{tmdb_id, emotion, vote: 1 \| -1}`; one vote per client per movie/emotion, re-ranks future results |
+| `/metrics` | `GET` | Prometheus metrics: per-stage latency, cache hit/miss, HTTP latency by route |
 | `/health` | `GET` | System health check (Qdrant, TMDB, Gemini configurations) |
 
 #### `/api/status` Response Example
@@ -213,7 +298,7 @@ See [`server/.env.example`](server/.env.example) for the full list of backend-sp
 {
   "gemini_available": true,
   "is_rate_limited": false,
-  "rate_limited_until": null,
+  "gemini_retry_after": null,
   "global_rag_retry_after": null,
   "gemini_configured": true,
   "qdrant_configured": true,
@@ -227,14 +312,35 @@ The backend enforces a global uncached RAG cooldown with `GLOBAL_RAG_COOLDOWN_SE
 
 ---
 
+## Retrieval Pipeline
+
+1. **Emotion detection** in the browser (DistilBERT, ONNX via transformers.js).
+2. **Query synthesis**: Gemini rewrites the mood + request into a dense search paragraph.
+3. **Hybrid retrieval**: BGE-base dense vectors and BM25 sparse vectors in one Qdrant collection, fused with Reciprocal Rank Fusion.
+4. **Hydration** of the top 20 from TMDB (cached).
+5. **LLM rerank** of the candidates for the user's query and mood, then a **feedback nudge** from thumbs up/down votes for that emotion.
+6. **Vibe reasons**: one batched Gemini call writes a one-line justification per movie, streamed to the UI after the results.
+
+## Evaluation
+
+`server/scripts/evaluate.py` scores each pipeline stage on a labelled query set (`server/eval/queries.json`) against the live index:
+
+```bash
+cd server && .venv/bin/python scripts/evaluate.py   # writes eval/results.md
+```
+
+Each config adds one thing to the previous one: dense with the old E5-style prefixes → dense with the correct BGE query instruction → BM25 only → hybrid (RRF) → hybrid on the Gemini-synthesized query → plus Gemini rerank. Metrics: nDCG@10, Recall@20, MRR.
+
+> **Results: not run yet.** See [Setting Up on a New Machine](#setting-up-on-a-new-machine-ingest-eval-gpu), step 5. The 50 queries and 368 relevance labels in `eval/queries.json` are silver-standard: written by an LLM from film knowledge, using only titles in the index, before looking at any system output. Review them before quoting numbers.
+
 ## Data Ingestion (Optional)
 
-To ingest or update movies into Qdrant vector database:
+To ingest or update movies into Qdrant vector database (creates the hybrid `movies_hybrid` collection if missing):
 
 ```bash
 cd server
 source .venv/bin/activate
-python scripts/ingest_tmdb.py --min-popularity 10 --max-ids 1000
+python scripts/ingest_tmdb.py --min-popularity 10 --max-ids 3000
 ```
 
 ---
