@@ -279,11 +279,13 @@ async def recommendation_events(
     yield "meta", {"synthesized_query": synthesized_query, "detected_emotion": emotion.model_dump()}
     yield "stage", {"stage": "searching"}
 
-    # --- Stages 3-4: embedding + hybrid (dense + BM25) vector search ---
+    # --- Stages 3-4: embedding + vector search (dense by default; see RETRIEVAL_MODE) ---
     with STAGE_SECONDS.labels("embed").time():
         query_vectors = await embedding_service.embed_query(synthesized_query)
     with STAGE_SECONDS.labels("search").time():
-        matches = await vector_db.search(query_vectors, request.target_genre, limit=settings.vector_search_limit)
+        matches = await vector_db.search(
+            query_vectors, request.target_genre, limit=settings.vector_search_limit, mode=settings.retrieval_mode
+        )
 
     tmdb_ids = [int(match["payload"].get("tmdb_id") or match["payload"].get("id") or 0) for match in matches]
     tmdb_ids = [movie_id for movie_id in tmdb_ids if movie_id]

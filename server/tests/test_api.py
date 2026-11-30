@@ -33,7 +33,7 @@ class FakeEmbed:
 
 
 class FakeVectorDB:
-    async def search(self, vector, genre, limit):
+    async def search(self, vector, genre, limit, mode="dense"):
         return [{"payload": {"tmdb_id": 1}}, {"payload": {"tmdb_id": 2}}]
 
 

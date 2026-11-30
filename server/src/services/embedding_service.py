@@ -11,9 +11,13 @@ from src.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-# BGE v1.5 asymmetric retrieval: queries get this instruction, passages get
-# nothing. (The previous "query: "/"passage: " prefixes are E5's convention.)
+# Prefixes chosen by scripts/tune_retrieval.py on eval/queries.json (nDCG@10):
+#   docs "passage: " + query BGE instruction  0.411  <- used
+#   docs "passage: " + query "query: "        0.397  (the original setup)
+#   docs unprefixed  + query BGE instruction  0.350  (BGE's documented default)
+# BGE doesn't document a "passage: " prefix, but it measurably helps here.
 QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
+PASSAGE_PREFIX = "passage: "
 SPARSE_MODEL_ID = "Qdrant/bm25"
 
 Dense = list[float]
@@ -54,7 +58,8 @@ class EmbeddingService:
         return dense, _to_qdrant(sparse)
 
     def _embed_documents_sync(self, texts: list[str]) -> tuple[list[Dense], list[qmodels.SparseVector]]:
-        return self.embed_dense_sync(texts), [_to_qdrant(s) for s in self._sparse.embed(texts)]
+        dense = self.embed_dense_sync([PASSAGE_PREFIX + t for t in texts])
+        return dense, [_to_qdrant(s) for s in self._sparse.embed(texts)]
 
     async def aclose(self) -> None:
         # Nothing to release; exists so main.py's lifespan loop can treat all services alike.

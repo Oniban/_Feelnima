@@ -24,7 +24,7 @@ from qdrant_client.http import models as qmodels
 from src.config import get_settings
 from src.logging_config import get_logger, setup_logging
 from src.services.embedding_service import EmbeddingService
-from src.services.vector_db import DENSE_VECTOR, SPARSE_VECTOR
+from src.services.vector_db import DENSE_VECTOR, SPARSE_VECTOR, VectorDB
 from src.services.tmdb_auth import tmdb_auth_for_request, tmdb_credential_hint
 
 logger = get_logger("ingest_tmdb")
@@ -209,6 +209,9 @@ def create_qdrant_client(settings):
         url=settings.qdrant_host,
         api_key=settings.qdrant_api_key,
         check_compatibility=check_compatibility,
+        # A 100-point batch (dense + sparse) is ~1.5MB of JSON; the 5s default
+        # caused intermittent WriteTimeouts that silently skipped whole batches.
+        timeout=60,
     )
 
 
@@ -321,7 +324,9 @@ async def main() -> None:
                         )
                         for movie, dense_vector, sparse_vector in zip(batch, dense, sparse)
                     ]
-                    await qdrant.upsert(collection_name=settings.qdrant_collection, points=points)
+                    await VectorDB._with_retry(
+                        lambda: qdrant.upsert(collection_name=settings.qdrant_collection, points=points)
+                    )
                 logger.info("Upserted %d / %d movies", offset + len(batch), len(clean_movies))
             except Exception:
                 logger.exception("Batch at offset %d failed; continuing with remaining batches", offset)

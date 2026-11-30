@@ -39,7 +39,7 @@ const MODE_UI: Record<Mode, { dot: string; text: string; title: string; detail: 
 // What the backend is doing, as reported by the stream's `stage` events.
 const STAGE_TEXT: Record<string, string> = {
   synthesizing: "Gemini is rewriting your mood into a search query...",
-  searching: "Hybrid search (semantic + keyword) over the Qdrant movie index...",
+  searching: "Semantic vector search over the Qdrant movie index...",
   ranking: "Gemini is re-ranking the candidates for your mood...",
 };
 

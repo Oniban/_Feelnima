@@ -172,7 +172,7 @@ cp .env.example .env
 Fill in `GEMINI_API_KEY`, `TMDB_API_READ_ACCESS_TOKEN`, `QDRANT_HOST`, `QDRANT_API_KEY`, and make sure:
 
 ```env
-QDRANT_COLLECTION=movies_hybrid   # hybrid dense + BM25 layout; the old movies_corpus collection won't work
+QDRANT_COLLECTION=movies_hybrid   # named dense + BM25 vectors; the old movies_corpus collection won't work
 REDIS_URL=                        # leave empty unless you have a reachable Redis; in-memory cache is used instead
 ```
 
@@ -316,7 +316,7 @@ The backend enforces a global uncached RAG cooldown with `GLOBAL_RAG_COOLDOWN_SE
 
 1. **Emotion detection** in the browser (DistilBERT, ONNX via transformers.js).
 2. **Query synthesis**: Gemini rewrites the mood + request into a dense search paragraph.
-3. **Hybrid retrieval**: BGE-base dense vectors and BM25 sparse vectors in one Qdrant collection, fused with Reciprocal Rank Fusion.
+3. **Dense retrieval**: BGE-base vectors in Qdrant (`passage: `-prefixed documents, BGE query instruction). BM25 sparse vectors are indexed too, and `RETRIEVAL_MODE=hybrid` fuses them with Reciprocal Rank Fusion, but the eval below showed BM25 hurting on mood queries, so `dense` is the default.
 4. **Hydration** of the top 20 from TMDB (cached).
 5. **LLM rerank** of the candidates for the user's query and mood, then a **feedback nudge** from thumbs up/down votes for that emotion.
 6. **Vibe reasons**: one batched Gemini call writes a one-line justification per movie, streamed to the UI after the results.
@@ -329,9 +329,20 @@ The backend enforces a global uncached RAG cooldown with `GLOBAL_RAG_COOLDOWN_SE
 cd server && .venv/bin/python scripts/evaluate.py   # writes eval/results.md
 ```
 
-Each config adds one thing to the previous one: dense with the old E5-style prefixes → dense with the correct BGE query instruction → BM25 only → hybrid (RRF) → hybrid on the Gemini-synthesized query → plus Gemini rerank. Metrics: nDCG@10, Recall@20, MRR.
+Metrics: nDCG@10, Recall@20, MRR over 50 queries and 1,194 movies. Retrieval results (`eval/results.md`):
 
-> **Results: not run yet.** See [Setting Up on a New Machine](#setting-up-on-a-new-machine-ingest-eval-gpu), step 5. The 50 queries and 368 relevance labels in `eval/queries.json` are silver-standard: written by an LLM from film knowledge, using only titles in the index, before looking at any system output. Review them before quoting numbers.
+| Config | nDCG@10 | Recall@20 | MRR |
+|---|---|---|---|
+| Original setup: dense, `query:`/`passage:` prefixes | 0.397 | 0.546 | 0.572 |
+| **Production: dense, `passage:` docs + BGE query instruction** | **0.411** | **0.558** | **0.610** |
+| BM25 only | 0.159 | 0.243 | 0.302 |
+| Hybrid (dense + BM25, RRF) | 0.339 | 0.466 | 0.523 |
+
+**What the eval changed.** Hybrid dense + BM25 search looked like the obvious upgrade and briefly shipped, but measured lower: its first version scored 0.301, a 24% drop from the original 0.397. Short mood queries share few exact words with plot summaries, so BM25 is weak here, and fusing it pulls good dense results down. `scripts/tune_retrieval.py` swept document/query prefixes and BM25 fusion weights (`eval/tuning.md`): every BM25 weight hurt, and the document-side `passage: ` prefix mattered most (+0.04 to +0.07 nDCG@10). Production now uses the winning dense config: **+37% nDCG@10 over the hybrid setup**. The gain over the original setup (+0.014) is within noise for 50 queries.
+
+**Not measured yet:** Gemini query synthesis and rerank. The first run hit the Gemini free-tier daily quota, so every LLM call fell back; those rows were discarded rather than reported. Run `python scripts/evaluate.py` (without `--skip-llm`) once quota is available; it stops instead of scoring fallbacks.
+
+> The 50 queries and 368 relevance labels in `eval/queries.json` are silver-standard: written by an LLM from film knowledge, using only titles in the index, before looking at any system output. Review them before quoting numbers. Picking the best of 11 configs on 50 queries also overfits slightly.
 
 ## Data Ingestion (Optional)
 

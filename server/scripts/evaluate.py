@@ -1,22 +1,25 @@
 """Offline retrieval evaluation: ablates each stage of the RAG pipeline.
 
-    python scripts/evaluate.py            # writes eval/results.md + eval/per_query.json
+    python scripts/evaluate.py              # writes eval/results.md + eval/per_query.json
+    python scripts/evaluate.py --skip-llm   # retrieval rows only (no Gemini calls)
 
 Labels live in eval/queries.json as "Title (Year)" strings and are resolved
 against the live Qdrant collection, so the eval always scores the real index.
 Gemini outputs (query synthesis, rerank) are cached in eval/llm_cache.json so
 re-runs are free and deterministic; delete that file to re-query Gemini.
 
-Configs, each adding one thing over the previous:
-  dense_e5_prefix  BGE dense with the old "query: "/"passage: " prefixes (brute force, local)
-  dense            BGE dense with the correct query instruction (Qdrant)
+Configs:
+  dense_e5_prefix  BGE dense with the original "query: "/"passage: " prefixes (brute force, local)
+  dense            production dense search: "passage: " docs + BGE query instruction (Qdrant)
   bm25             keyword-only sparse search (Qdrant)
   hybrid           dense + BM25 fused with RRF (Qdrant)
-  hybrid+synth     hybrid on the Gemini-synthesized query (the production retrieval input)
-  hybrid+synth+rerank  + Gemini rerank of the top 20 (the full production ranking)
+  <mode>+synth     RETRIEVAL_MODE search on the Gemini-synthesized query (production retrieval input)
+  <mode>+synth+rerank  + Gemini rerank of the top 20 (the full production ranking)
+See scripts/tune_retrieval.py for the prefix / fusion-weight sweep behind the defaults.
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import hashlib
 import json
@@ -99,6 +102,9 @@ def resolve_labels(queries: list[dict], corpus: list[dict]) -> list[str]:
 
 
 async def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-llm", action="store_true", help="only the retrieval configs; no Gemini calls")
+    skip_llm = parser.parse_args().skip_llm
     settings = get_settings()
     setup_logging("WARNING")
     queries = json.loads((EVAL_DIR / "queries.json").read_text())["queries"]
@@ -112,8 +118,8 @@ async def main() -> None:
     queries = [q for q in queries if q["relevant_ids"]]
     print(f"Corpus: {len(corpus)} movies | queries with labels: {len(queries)}")
 
-    # Old-prefix baseline: re-embed the corpus the way the previous ingestion did.
-    print("Embedding corpus with the old E5-style prefixes for the baseline...")
+    # Original-prefix baseline: re-embed the corpus the way the first ingestion did.
+    print("Embedding corpus with the original query:/passage: prefixes for the baseline...")
     docs = np.array(embedder.embed_dense_sync(["passage: " + semantic_document(m) for m in corpus]))
     docs /= np.linalg.norm(docs, axis=1, keepdims=True)
     corpus_ids = [m["tmdb_id"] for m in corpus]
@@ -128,7 +134,9 @@ async def main() -> None:
         hits = await vector_db.search(await embedder.embed_query(query), limit=K_RECALL, mode=mode)  # type: ignore[arg-type]
         return [h["payload"]["tmdb_id"] for h in hits]
 
-    configs = ["dense_e5_prefix", "dense", "bm25", "hybrid", "hybrid+synth", "hybrid+synth+rerank"]
+    mode = settings.retrieval_mode
+    synth_cfg, rerank_cfg = f"{mode}+synth", f"{mode}+synth+rerank"
+    configs = ["dense_e5_prefix", "dense", "bm25", "hybrid"] + ([] if skip_llm else [synth_cfg, rerank_cfg])
     rankings: dict[str, dict[str, list[int]]] = {c: {} for c in configs}
     # Gemini dominates runtime (seconds per call), so run a few queries at once.
     gemini_slots = asyncio.Semaphore(4)
@@ -141,19 +149,26 @@ async def main() -> None:
         rankings["dense"][q["id"]] = await search(q["query"], "dense")
         rankings["bm25"][q["id"]] = await search(q["query"], "sparse")
         rankings["hybrid"][q["id"]] = await search(q["query"], "hybrid")
+        if skip_llm:
+            return
+
+        async def synthesize() -> str:
+            out = await llm.synthesize_search_query(q["query"], emotion)
+            # synthesize_search_query swallows Gemini errors and returns this fallback.
+            # Scoring (or caching) it would silently turn the LLM rows into raw-query rows.
+            if out == f"{q['query']} ({emotion.primary_emotion} mood)":
+                raise SystemExit("Gemini is unavailable (see the warnings above): re-run later, or use --skip-llm.")
+            return out
 
         async with gemini_slots:
-            synth = await llm_cache.get_or_call(
-                ["synth", settings.llm_model_id, q["query"], q["emotion"]],
-                lambda: llm.synthesize_search_query(q["query"], emotion),
-            )
-            synth_ranked = await search(synth, "hybrid")
-            rankings["hybrid+synth"][q["id"]] = synth_ranked
+            synth = await llm_cache.get_or_call(["synth", settings.llm_model_id, q["query"], q["emotion"]], synthesize)
+            synth_ranked = await search(synth, mode)
+            rankings[synth_cfg][q["id"]] = synth_ranked
             candidates = [
                 {"tmdb_id": i, "title": by_id[i]["title"], "overview": by_id[i].get("overview", "")}
                 for i in synth_ranked
             ]
-            rankings["hybrid+synth+rerank"][q["id"]] = await llm_cache.get_or_call(
+            rankings[rerank_cfg][q["id"]] = await llm_cache.get_or_call(
                 ["rerank", settings.llm_model_id, q["query"], q["emotion"], ",".join(map(str, synth_ranked))],
                 lambda: llm.rerank(q["query"], emotion, candidates),
             )
@@ -162,7 +177,7 @@ async def main() -> None:
 
     await asyncio.gather(*(run_query(q) for q in queries))
 
-    unchanged = sum(rankings["hybrid+synth+rerank"][q["id"]] == rankings["hybrid+synth"][q["id"]] for q in queries)
+    unchanged = 0 if skip_llm else sum(rankings[rerank_cfg][q["id"]] == rankings[synth_cfg][q["id"]] for q in queries)
     rows, per_query = [], {}
     for c in configs:
         scores = [
@@ -179,6 +194,7 @@ async def main() -> None:
         f"LLM: `{settings.llm_model_id}` | embeddings: `{settings.local_embedding_model_id}` + BM25",
         "",
         # Rerank returns its input unchanged when Gemini fails, so report it rather than hide it.
+        "Gemini rows skipped (--skip-llm)." if skip_llm else
         f"Rerank left the order unchanged for {unchanged}/{len(queries)} queries "
         "(Gemini failure fallback, or the model agreeing with retrieval).",
         "",

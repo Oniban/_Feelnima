@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,6 +18,10 @@ class Settings(BaseSettings):
 
     llm_model_id: str = "gemini-2.5-flash"
     vector_search_limit: int = 20
+    # "dense" won the retrieval sweep (scripts/tune_retrieval.py): BM25 lowered
+    # nDCG@10 at every fusion weight on raw queries. BM25 stays indexed so
+    # "hybrid" can be re-tested on Gemini-synthesized queries.
+    retrieval_mode: Literal["dense", "hybrid", "sparse"] = "dense"
     embedding_dimensions: int = Field(default=768, ge=128, le=3072)
     local_embedding_model_id: str = "BAAI/bge-base-en-v1.5"
     embedding_use_gpu: bool = False
