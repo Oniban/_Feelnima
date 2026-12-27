@@ -49,6 +49,10 @@ _VIBE_REASONS_RESPONSE_SCHEMA = {
 
 _RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 
+# Total time for one Gemini call including retries. Every caller has a fallback,
+# so when Gemini is overloaded it's better to use it than to keep a user waiting.
+_CALL_DEADLINE_SECONDS = 20.0
+
 class LLMService:
     def __init__(self, settings: Settings, cache_backend: Optional[CacheBackend] = None):
         if not settings.gemini_api_key:
@@ -209,14 +213,17 @@ class LLMService:
         last_error: Optional[BaseException] = None
         last_status_code: Optional[int] = None
         last_retry_after: float = 60.0
+        deadline = time.monotonic() + _CALL_DEADLINE_SECONDS
 
         for attempt in range(max_retries + 1):
             try:
-                response = await self._client.post(f"{self.base_url}{path}", json=payload)
+                response = await self._client.post(
+                    f"{self.base_url}{path}", json=payload, timeout=max(0.1, deadline - time.monotonic())
+                )
             except httpx.TransportError as exc:
                 last_error = exc
                 logger.warning(
-                    "Gemini request transport error (attempt %d/%d) for %s: %s",
+                    "Gemini request transport error (attempt %d/%d) for %s: %r",
                     attempt + 1, max_retries + 1, path, exc,
                 )
             else:
@@ -250,9 +257,11 @@ class LLMService:
                     response.status_code, attempt + 1, max_retries + 1, path,
                 )
 
-            if attempt < max_retries:
-                await asyncio.sleep(delay + random.uniform(0, delay * 0.5))
-                delay *= 2
+            wait = delay + random.uniform(0, delay * 0.5)
+            if attempt == max_retries or time.monotonic() + wait >= deadline:
+                break
+            await asyncio.sleep(wait)
+            delay *= 2
 
         if last_status_code == 429 and self.cache_backend is not None:
             ttl = int(max(1.0, last_retry_after))
@@ -261,7 +270,7 @@ class LLMService:
 
         raise UpstreamServiceError(
             "Our AI service is temporarily unavailable. Please try again shortly.",
-            log_message=f"Gemini request to {path} failed after {max_retries + 1} attempts: {last_error}",
+            log_message=f"Gemini request to {path} failed after {attempt + 1} attempt(s): {last_error!r}",
         )
 
     def _headers(self) -> dict[str, str]:

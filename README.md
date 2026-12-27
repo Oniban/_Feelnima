@@ -2,6 +2,8 @@
 
 FeelNima is an emotion-driven movie recommendation engine featuring a **Dual-Engine Architecture** and a futuristic, ASCII-inspired tech UI. Users land on a unified diagnostic hub to select between **Normal Mode (Local Client ML)** and **RAG Mode (Gemini AI + Qdrant Vector Search)**.
 
+> **Where it started:** [First-Rag](https://github.com/Oniban/First-Rag), a terminal movie search engine with a hand-written BM25 index and rank fusion. Hybrid search won there and lost here; see [Evaluation](#evaluation).
+
 ---
 
 ## Table of Contents
@@ -426,7 +428,7 @@ docker run -d -p 3000:3000 \
 
 - **Frontend**: Next.js 15, React 19, TypeScript, Tailwind CSS, Lucide React, Framer Motion, @huggingface/transformers (ONNX Web Runtime)
 - **Backend**: FastAPI, Pydantic, Async HTTPX, Qdrant Client, FastEmbed (ONNX), Redis / In-Memory Cache
-- **AI Models**: Google Gemini 2.5 Flash, BAAI/bge-base-en-v1.5 embeddings
+- **AI Models**: Google Gemini 3.5 Flash, BAAI/bge-base-en-v1.5 embeddings
 - **Infrastructure**: Docker, Docker Compose
 
 ---

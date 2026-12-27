@@ -1,6 +1,7 @@
 """API + core-logic checks. Run: `pytest tests` (or `python -m tests.test_api` without pytest)."""
 import asyncio
 import os
+import time
 
 # Must be set before importing src.main: keep tests off any real Redis from .env.
 os.environ["REDIS_URL"] = ""
@@ -8,12 +9,14 @@ os.environ["GLOBAL_RAG_COOLDOWN_SECONDS"] = "0"
 os.environ["RATE_LIMIT_DAILY_QUOTA"] = "1000"
 os.environ["RATE_LIMIT_VELOCITY_MAX_REQUESTS"] = "1000"
 
+import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from src import main  # noqa: E402
 from src.cache import InMemoryTTLCache, RedisCache  # noqa: E402
 from src.exceptions import RateLimitExceededError  # noqa: E402
 from src.rate_limiter import DailyQuota, VelocityLimiter  # noqa: E402
+from src.services import llm_service  # noqa: E402
 
 
 class FakeLLM:
@@ -151,6 +154,25 @@ def test_stream_sends_keepalive_while_a_stage_is_slow():
         main.SSE_KEEPALIVE_SECONDS = old
         main.app.dependency_overrides[main.get_llm_service] = FakeLLM
     assert ": keepalive" in text and text.rstrip().endswith("data: {}")  # still finishes with `done`
+
+
+def test_gemini_call_gives_up_at_deadline_and_still_trips_breaker():
+    async def run():
+        cache = InMemoryTTLCache()
+        llm = llm_service.LLMService(main.settings.model_copy(update={"gemini_api_key": "test"}), cache)
+        await llm._client.aclose()
+
+        async def upstream(request):
+            return httpx.Response(429, headers={"retry-after": "45"})
+
+        llm._client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        start = time.monotonic()
+        emotion = main.EmotionSignal(primary_emotion="joy", intensity=0.5)
+        assert await llm.synthesize_search_query("heist", emotion) == "heist (joy mood)"
+        assert time.monotonic() - start < 5  # didn't sleep through the 45s Retry-After
+        assert await cache.get("llm:gemini_rate_limited_until") is not None
+        await llm.aclose()
+    asyncio.run(run())
 
 
 if __name__ == "__main__":

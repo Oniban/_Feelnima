@@ -305,7 +305,7 @@ export async function fetchNormalModeRecommendations(input: {
   try {
     if (!TMDB_API_KEY) throw new Error("NEXT_PUBLIC_TMDB_API_KEY not set");
     const discoverUrl = (page: number) =>
-      `https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=${page}`;
+      `https://api.tmdb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=${page}`;
     const [res1, res2] = await Promise.all([fetch(discoverUrl(1)), fetch(discoverUrl(2))]);
 
     if (res1.ok) {
