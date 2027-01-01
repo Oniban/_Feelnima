@@ -3,13 +3,12 @@
 import React from "react";
 import { MovieRecommendation } from "@/utils/api";
 import MovieCard from "./MovieCard";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
 interface MovieGridProps {
   movies: MovieRecommendation[];
   emotion?: string;
   mode?: "normal" | "rag";
-  synthesizedQuery?: string;
   canRefresh?: boolean;
   onRefresh: () => void;
   onSelectMovie?: (movie: MovieRecommendation) => void;
@@ -19,7 +18,6 @@ export function MovieGrid({
   movies,
   emotion = "neutral",
   mode = "rag",
-  synthesizedQuery,
   canRefresh = true,
   onRefresh,
   onSelectMovie,
@@ -51,17 +49,6 @@ export function MovieGrid({
           </div>
         )}
       </div>
-
-      {/* Synthesized Search Query Banner (RAG mode only) */}
-      {mode === "rag" && synthesizedQuery && (
-        <div className="mb-8 p-4 bg-white/5 border border-white/20 text-xs leading-relaxed">
-          <div className="flex items-center gap-2 text-cyan-400 font-bold uppercase tracking-widest text-[10px] mb-1">
-            <Sparkles size={13} />
-            Why Gemini chose these movies
-          </div>
-          <p className="text-white/80 font-sans italic">{synthesizedQuery}</p>
-        </div>
-      )}
 
       {/* Movie Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -36,22 +36,24 @@ export default function Home() {
     performSystemChecks();
   }, []);
 
+  const ragAvailable = apiStatus.gemini_available && apiStatus.qdrant_configured && apiStatus.tmdb_configured;
   const ragStatusLabel = !statusChecked
     ? "Checking..."
-    : apiStatus.gemini_available
-      ? "Operational"
+    : ragAvailable
+      ? "Available"
       : apiStatus.is_rate_limited || apiStatus.global_rag_retry_after
         ? "Rate Limited"
         : "Offline";
 
   return (
-    <HeroAscii
-      title="FEELNIMA AI"
-      subtitle="EMOTION-DRIVEN MOVIE ENGINE"
-      description="Select your preferred inference mode to discover films tailored to your emotional state."
-      showVitruvianMan={true}
-    >
+    <HeroAscii showVitruvianMan={true}>
       <div className="w-full max-w-xl lg:max-w-2xl mr-auto font-mono text-white pt-2 pb-6">
+        <h1 className="mb-3 max-w-xl text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
+          Find a movie that fits your mood
+        </h1>
+        <p className="mb-7 max-w-lg text-sm leading-relaxed text-white/70">
+          Describe what you feel like watching, then choose quick picks or a deeper search.
+        </p>
         {/* Dual Mode Selector Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* NORMAL MODE CARD */}
@@ -66,17 +68,17 @@ export default function Home() {
                 NORMAL MODE
               </h3>
               <p className="text-xs text-white/70 font-sans leading-relaxed mb-6">
-                Uses client-side local ML model for instant emotion detection and curated movie filtering. Runs 100% in your browser with zero API latency.
+                Get quick movie picks based on your mood and genre. Emotion detection runs in your browser.
               </p>
 
               <div className="space-y-2 text-[11px] text-white/60 mb-6 bg-white/5 p-3 border border-white/10">
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 items-baseline">
                   <span className="whitespace-nowrap">Engine:</span>
-                  <span className="text-white text-right">Local FeelNima Lexicon-ML</span>
+                  <span className="text-white text-right">DistilBERT (ONNX)</span>
                 </div>
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 items-baseline">
-                  <span className="whitespace-nowrap">Status:</span>
-                  <span className="text-emerald-400 font-bold text-right">Operational</span>
+                  <span className="whitespace-nowrap">Fallback:</span>
+                  <span className="text-white text-right">Keyword matching</span>
                 </div>
               </div>
             </div>
@@ -93,7 +95,7 @@ export default function Home() {
           {/* RAG MODE CARD */}
           <div
             className={`group relative bg-black/90 border transition-all duration-300 p-6 flex flex-col justify-between shadow-2xl ${
-              apiStatus.gemini_available
+              ragAvailable
                 ? "border-white/30 hover:border-cyan-400"
                 : "border-amber-500/40 opacity-90"
             }`}
@@ -108,24 +110,24 @@ export default function Home() {
                 RAG MODE
               </h3>
               <p className="text-xs text-white/70 font-sans leading-relaxed mb-6">
-                Powered by Gemini LLM query synthesis, Qdrant 768-dim vector embeddings search, and customized AI vibe match explanations for deep recommendations.
+                Search by mood, atmosphere, or theme across a larger movie catalog. Gemini can refine the picks and explain the matches.
               </p>
 
               <div className="space-y-2 text-[11px] text-white/60 mb-6 bg-white/5 p-3 border border-white/10">
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 items-baseline">
                   <span className="whitespace-nowrap">Engine:</span>
-                  <span className="text-white text-right">Gemini 3.5 + Qdrant Vector DB</span>
+                  <span className="text-white text-right">Gemini + Qdrant</span>
                 </div>
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 items-baseline">
                   <span className="whitespace-nowrap">Status:</span>
-                  <span className={`text-right ${apiStatus.gemini_available ? "text-cyan-400 font-bold" : "text-amber-400 font-bold"}`}>
+                  <span className={`text-right ${ragAvailable ? "text-cyan-400 font-bold" : "text-amber-400 font-bold"}`}>
                     {ragStatusLabel}
                   </span>
                 </div>
               </div>
             </div>
 
-            {apiStatus.gemini_available ? (
+            {ragAvailable ? (
               <Link
                 href="/rag"
                 className="w-full flex items-center justify-center gap-3 py-3 bg-cyan-400 hover:bg-cyan-300 text-black font-bold text-xs tracking-wider transition-all duration-200 group-hover:shadow-[0_0_15px_rgba(34,211,238,0.4)]"
@@ -139,7 +141,9 @@ export default function Home() {
                 onClick={() =>
                   setRateLimitState({
                     isOpen: true,
-                    message: "Gemini API is currently rate limited or unavailable. Click below to use Normal Mode.",
+                    message: ragStatusLabel === "Rate Limited"
+                      ? "RAG mode is cooling down. Try again shortly or use Normal Mode."
+                      : "RAG mode is unavailable right now. You can still get picks in Normal Mode.",
                     retryAfter: apiStatus.global_rag_retry_after ?? apiStatus.gemini_retry_after ?? undefined,
                   })
                 }

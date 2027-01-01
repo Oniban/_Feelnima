@@ -16,7 +16,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
 
-    llm_model_id: str = "gemini-3.5-flash"
+    llm_model_id: str = "gemini-3.5-flash-lite"
     vector_search_limit: int = 20
     # "dense" won the retrieval sweep (scripts/tune_retrieval.py): BM25 lowered
     # nDCG@10 at every fusion weight on raw queries. BM25 stays indexed so
@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     # TMDB's CDN enforces ~40-50 req/s and ~20 concurrent connections per IP.
     tmdb_max_concurrency: int = 15
     gemini_max_concurrency: int = 10
+    gemini_timeout_seconds: float = Field(default=5.0, gt=0)
 
     #  Caching
     # If redis_url is empty, an in-memory cache is used instead

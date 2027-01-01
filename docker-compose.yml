@@ -13,6 +13,7 @@ services:
       - QDRANT_COLLECTION=${QDRANT_COLLECTION:-movies_hybrid}
       - REDIS_URL=${REDIS_URL}
       - FRONTEND_ORIGINS=${FRONTEND_ORIGINS:-http://localhost:3000}
+      - GEMINI_TIMEOUT_SECONDS=${GEMINI_TIMEOUT_SECONDS:-5}
     restart: unless-stopped
 
   client:

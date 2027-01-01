@@ -25,8 +25,8 @@ const MODE_UI: Record<Mode, { dot: string; text: string; title: string; detail: 
   normal: {
     dot: "bg-emerald-400",
     text: "text-emerald-400",
-    title: "RUNNING CLIENT ML INFERENCE...",
-    detail: "Detecting emotion and filtering the movie database locally...",
+    title: "FINDING MOVIE PICKS...",
+    detail: "Matching your prompt with movies in your requested genre...",
   },
   rag: {
     dot: "bg-cyan-400",
@@ -49,7 +49,6 @@ export default function RecommendationView({ mode }: { mode: Mode }) {
 
   const [movies, setMovies] = useState<MovieRecommendation[]>([]);
   const [offset, setOffset] = useState(0);
-  const [synthesized, setSynthesized] = useState("");
   const [emotion, setEmotion] = useState("neutral");
   const [loading, setLoading] = useState(false);
   const [stage, setStage] = useState("");
@@ -76,7 +75,6 @@ export default function RecommendationView({ mode }: { mode: Mode }) {
     setError("");
     setStage("");
     setMovies([]);
-    setSynthesized("");
 
     try {
       const emotionSignal = await analyzeText(form.text);
@@ -84,13 +82,14 @@ export default function RecommendationView({ mode }: { mode: Mode }) {
       const input = { query: form.text, emotion_signal: emotionSignal, target_genre: form.genre };
 
       if (mode === "normal") {
-        showResults((await fetchNormalModeRecommendations(input)).results || []);
+        const { results } = await fetchNormalModeRecommendations(input);
+        showResults(results);
+        if (!results.length) setError("No movies matched. Try a broader prompt or change the genre filter.");
       } else {
         // Movies render as soon as `results` arrives; the slower vibe reasons fill in after.
         await streamRecommendations(input, {
           stage: ({ stage }) => setStage(stage),
-          meta: ({ synthesized_query, detected_emotion }) => {
-            setSynthesized(synthesized_query || "");
+          meta: ({ detected_emotion }) => {
             setEmotion(detected_emotion?.primary_emotion || emotionSignal.primary_emotion || "neutral");
           },
           results: ({ results }) => showResults(results || []),
@@ -120,7 +119,7 @@ export default function RecommendationView({ mode }: { mode: Mode }) {
     <HeroAscii showVitruvianMan={false}>
       <div className="max-w-6xl mx-auto w-full pt-2 sm:pt-4 px-1 sm:px-0 font-mono text-white">
         {/* Top Control Bar */}
-        <div className="flex items-center gap-4 bg-black/90 border border-white/30 p-3 sm:p-4 mb-6 relative">
+        <div className="flex items-center bg-black/90 border border-white/30 p-3 sm:p-4 mb-6 relative">
           <Link
             href="/"
             className="flex items-center gap-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-mono text-white transition-colors whitespace-nowrap"
@@ -159,7 +158,6 @@ export default function RecommendationView({ mode }: { mode: Mode }) {
               movies={displayedMovies}
               emotion={emotion}
               mode={mode}
-              synthesizedQuery={synthesized}
               canRefresh={canRefresh}
               onRefresh={() => canRefresh && setOffset((prev) => prev + PAGE_SIZE)}
               onSelectMovie={setSelectedMovie}

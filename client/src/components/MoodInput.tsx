@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, KeyboardEvent } from "react";
-import { SlidersHorizontal, ArrowRight, Check, ChevronDown, Sparkles } from "lucide-react";
+import { SlidersHorizontal, ArrowRight, Check, ChevronDown } from "lucide-react";
 
 export interface MoodFormData {
   text: string;
@@ -28,13 +28,6 @@ const AVAILABLE_GENRES = [
   "Thriller",
   "War",
   "Western",
-];
-
-const PRESET_PROMPTS = [
-  "Scary psychological thriller with dark rain atmosphere",
-  "Uplifting sci-fi adventure exploring space & humanity",
-  "Warm cozy anime with slice-of-life humor and food",
-  "Bittersweet melancholic romance on a cold evening",
 ];
 
 interface MoodInputProps {
@@ -88,11 +81,7 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
             {mode === "rag" ? "RAG ENGINE" : "LOCAL ML ENGINE"}
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          <span>LIMIT: 1200 CHAR</span>
-          <span className="text-white/40">|</span>
-          <span className="text-white/80">{text.length}/1200</span>
-        </div>
+        <span className="text-white/80">{text.length}/1200</span>
       </div>
 
       {/* Textarea Prompt Input */}
@@ -108,23 +97,6 @@ export function MoodInput({ onSubmit, isLoading, mode = "rag" }: MoodInputProps)
           rows={4}
           className="w-full p-4 font-mono text-xs leading-relaxed text-white bg-transparent resize-none sm:text-sm placeholder-white/40 focus:outline-none"
         />
-      </div>
-
-      {/* Quick Prompts */}
-      <div className="flex flex-col items-stretch gap-2 mb-4 sm:flex-row sm:flex-wrap sm:items-center">
-        <span className="text-[10px] text-white/40 flex items-center gap-1 py-1 sm:w-auto">
-          <Sparkles size={11} className="text-cyan-400" /> SUGGESTIONS:
-        </span>
-        {PRESET_PROMPTS.map((preset, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => setText(preset)}
-            className="w-full text-[10px] text-white/70 bg-white/5 hover:bg-white/15 border border-white/15 px-2.5 py-1 transition-colors text-left truncate sm:w-auto sm:max-w-[240px]"
-          >
-            &quot;{preset}&quot;
-          </button>
-        ))}
       </div>
 
       {/* Action Controls Row */}

@@ -257,18 +257,15 @@ See [`server/.env.example`](server/.env.example) for the full list of backend-sp
 ## Key Features & Architecture
 
 ### 1. Unified Landing Page & System Diagnostics
-- **Diagnostics Check**: Upon landing, the system performs real-time status checks for:
-  1. **Local ML Model**: Loads local emotion inference engine (`FeelNima-Local-v1.4`).
-  2. **Gemini API & RAG Service**: Probes `/api/status` to determine if Gemini AI is online, unconfigured, or rate limited.
+- The landing page checks the RAG API configuration and cooldown via `/api/status`.
 - **Mode Access Control**:
   - **Normal Mode**: Always clickable and available (runs 100% locally in browser).
   - **RAG Mode**: Enabled **only** when Gemini API is active and not rate-limited. If Gemini API is rate limited or quota-exhausted, RAG Mode displays a `RATE LIMITED` status badge and guides users to Normal Mode.
 
 ### 2. Dual Recommendation Modes
 - **Normal Mode (Client-Side Local ML)**:
-  - Powered by local client-side emotion lexicon and ONNX inference engine.
-  - Zero network latency, offline-ready.
-  - Filters curated movie corpus based on primary emotion signals and optional genre targets.
+  - Classifies emotions in the browser with [8-bit DistilBERT via Transformers.js and ONNX](https://huggingface.co/forkjoin-ai/distilbert-base-uncased-emotion-onnx). Keyword-based emotion detection is available while the model downloads or if it fails to load.
+  - Ranks the bundled catalog and optional live TMDB results using the prompt, detected mood, and genre. Anime prompts use Japanese animation when querying TMDB.
 - **RAG Mode (Cloud Neural RAG Pipeline)**:
   - **Stage 1 (Synthesis)**: Gemini LLM transforms user prompt & emotional state into dense cinematic vector queries.
   - **Stage 2 (Embeddings & Retrieval)**: Vector search across 768-dimensional Qdrant movie collection.
@@ -310,7 +307,7 @@ See [`server/.env.example`](server/.env.example) for the full list of backend-sp
 
 ### RAG Budget Guard
 
-The backend enforces a global uncached RAG cooldown with `GLOBAL_RAG_COOLDOWN_SECONDS` (default `75`). Cache hits return immediately, but cache misses acquire a shared budget key before calling Gemini. Use `REDIS_URL` in production so this budget is shared across deployed instances.
+The backend enforces a global uncached RAG cooldown with `GLOBAL_RAG_COOLDOWN_SECONDS` (default `75`). Cache hits return immediately, but cache misses acquire a shared budget key before calling Gemini. Use `REDIS_URL` in production so this budget is shared across deployed instances. Each Gemini call has a `GEMINI_TIMEOUT_SECONDS` deadline (default `5`, including retries). When it expires, the pipeline can use the original query, the vector ranking, or omit explanations, depending on the stage.
 
 ---
 
@@ -428,7 +425,7 @@ docker run -d -p 3000:3000 \
 
 - **Frontend**: Next.js 15, React 19, TypeScript, Tailwind CSS, Lucide React, Framer Motion, @huggingface/transformers (ONNX Web Runtime)
 - **Backend**: FastAPI, Pydantic, Async HTTPX, Qdrant Client, FastEmbed (ONNX), Redis / In-Memory Cache
-- **AI Models**: Google Gemini 3.5 Flash, BAAI/bge-base-en-v1.5 embeddings
+- **AI Models**: DistilBERT for browser emotion detection, BAAI/bge-base-en-v1.5 for retrieval embeddings, and Gemini 3.5 Flash-Lite for rewriting, reranking, and explanations.
 - **Infrastructure**: Docker, Docker Compose
 
 ---

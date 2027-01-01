@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { EmotionSignal } from "@/utils/api";
 
-const EMOTION_MODEL_ID = "affectively-ai/distilbert-base-uncased-emotion-onnx";
+const EMOTION_MODEL_ID = "forkjoin-ai/distilbert-base-uncased-emotion-onnx";
+const EMOTION_MODEL_REVISION = "f3f381679409300d725e71d623a4d5bd0c4e7966";
 
 const MODEL_LABEL_TO_FEELNIMA: Record<string, string> = {
   sadness: "melancholic",
@@ -49,12 +50,17 @@ async function loadClassifier() {
       const { pipeline } = await import("@huggingface/transformers");
       const classifier = await pipeline("text-classification", EMOTION_MODEL_ID, {
         dtype: "q8",
+        revision: EMOTION_MODEL_REVISION,
+        subfolder: "",
       });
       return async (text: string) => {
         const raw = await classifier(text, { top_k: 6 });
         return (Array.isArray(raw?.[0]) ? raw[0] : raw) as ClassifierResult;
       };
-    })();
+    })().catch((error) => {
+      classifierPromise = null;
+      throw error;
+    });
   }
   return classifierPromise;
 }
@@ -100,40 +106,22 @@ function mapModelOutput(results: ClassifierResult): EmotionSignal {
 }
 
 export function useEmotion() {
-  const [loading, setLoading] = useState(true);
-  const [loadProgress, setLoadProgress] = useState(0);
-  const [isModelLoaded, setIsModelLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const classifierRef = useRef<((text: string) => Promise<ClassifierResult>) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     async function warmModel() {
-      setLoading(true);
-      setLoadProgress(10);
       try {
-        setLoadProgress(35);
         const classifier = await loadClassifier();
         if (cancelled) return;
 
-        classifierRef.current = classifier;
-        setLoadProgress(70);
-
-        // Warm-up inference so first user request is fast
         await classifier("warm up");
         if (cancelled) return;
-
-        setLoadProgress(100);
-        setIsModelLoaded(true);
-        setLoadError(null);
+        classifierRef.current = classifier;
       } catch (err) {
         if (cancelled) return;
         console.warn("Client emotion model failed to load; using lexicon fallback.", err);
-        setLoadError(err instanceof Error ? err.message : "Model load failed");
-        setIsModelLoaded(true);
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     }
 
@@ -153,18 +141,12 @@ export function useEmotion() {
         return mapModelOutput(results);
       } catch (err) {
         console.warn("Client emotion inference failed; using lexicon fallback.", err);
+        classifierRef.current = null;
       }
     }
 
     return analyzeWithLexicon(trimmed);
   }, []);
 
-  return {
-    analyzeText,
-    ready: isModelLoaded,
-    loading,
-    loadProgress,
-    loadError,
-    modelName: "FeelNima-Local-v1.4 (DistilBERT/ONNX)",
-  };
+  return { analyzeText };
 }

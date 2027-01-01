@@ -165,7 +165,12 @@ async def main() -> None:
             synth_ranked = await search(synth, mode)
             rankings[synth_cfg][q["id"]] = synth_ranked
             candidates = [
-                {"tmdb_id": i, "title": by_id[i]["title"], "overview": by_id[i].get("overview", "")}
+                {
+                    "tmdb_id": i,
+                    "title": by_id[i]["title"],
+                    "overview": by_id[i].get("overview", ""),
+                    "genres": by_id[i].get("genres", []),
+                }
                 for i in synth_ranked
             ]
             rankings[rerank_cfg][q["id"]] = await llm_cache.get_or_call(

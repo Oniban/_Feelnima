@@ -175,6 +175,27 @@ def test_gemini_call_gives_up_at_deadline_and_still_trips_breaker():
     asyncio.run(run())
 
 
+def test_slow_gemini_falls_back_within_the_configured_deadline():
+    async def run():
+        settings = main.settings.model_copy(update={"gemini_api_key": "test", "gemini_timeout_seconds": 0.05})
+        llm = llm_service.LLMService(settings)
+        await llm._client.aclose()
+
+        async def upstream(request):
+            await asyncio.sleep(1)
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "late answer"}]}}]})
+
+        llm._client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        try:
+            emotion = main.EmotionSignal(primary_emotion="joy", intensity=0.5)
+            async with asyncio.timeout(0.5):
+                assert await llm.synthesize_search_query("heist", emotion) == "heist (joy mood)"
+        finally:
+            await llm.aclose()
+
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

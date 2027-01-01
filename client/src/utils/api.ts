@@ -186,49 +186,25 @@ function stringHash(str: string): number {
 }
 
 function scoreMovie(
-  movie: LocalMovie,
+  movie: MovieRecommendation & Partial<Pick<LocalMovie, "target_emotions" | "keywords">>,
   emotion: string,
   intensity: number,
-  queryWords: string[],
-  genreFilter?: string,
-  queryString = "",
+  queryWords: Set<string>,
+  queryString: string,
 ): number {
-  let score = 0;
-
-  if (movie.target_emotions.includes(emotion)) {
-    score += 35 * intensity;
-  } else if (emotion === "neutral") {
-    score += 10;
-  } else {
-    score -= 5;
-  }
-
-  const searchable = [
-    movie.title,
-    movie.overview,
-    movie.tagline,
-    movie.genres.join(" "),
-    movie.keywords.join(" "),
-  ]
-    .join(" ")
-    .toLowerCase();
+  let score = movie.target_emotions?.includes(emotion) ? 12 * intensity : 0;
+  const titleWords = new Set(tokenize(movie.title));
+  const keywordWords = new Set(tokenize((movie.keywords ?? []).join(" ")));
+  const descriptionWords = new Set(tokenize(`${movie.overview} ${movie.tagline} ${movie.genres.join(" ")}`));
 
   for (const word of queryWords) {
-    if (movie.title.toLowerCase().includes(word)) score += 20;
-    if (movie.keywords.some((k) => k.includes(word) || word.includes(k))) score += 15;
-    if (searchable.includes(word)) score += 8;
+    if (titleWords.has(word)) score += 20;
+    if (keywordWords.has(word)) score += 12;
+    if (descriptionWords.has(word)) score += 8;
   }
 
-  if (genreFilter) {
-    const matchesGenre = movie.genres.some((g) => g.toLowerCase().includes(genreFilter));
-    score += matchesGenre ? 25 : -10;
-  }
-
-  // Deterministic query-dependent pseudo-random seed to vary results across different prompts
   const movieSeed = stringHash(queryString + movie.title + movie.tmdb_id) % 10;
-  score += (movie.vote_average || 0) * 1.2 + (movieSeed * 0.5);
-
-  return score;
+  return score + (movie.vote_average ?? 0) + movieSeed * 0.1;
 }
 
 // Optional. Without it Normal Mode uses the bundled local corpus. NEXT_PUBLIC_
@@ -288,86 +264,90 @@ const TMDB_GENRE_ID_TO_NAME: Record<number, string> = {
   37: "Western",
 };
 
+interface TmdbMovie {
+  id: number;
+  title: string;
+  overview: string;
+  genre_ids?: number[];
+  poster_path?: string;
+  vote_average?: number;
+  release_date?: string;
+}
+
+async function discoverMovies(genres: string, anime: boolean): Promise<MovieRecommendation[]> {
+  if (!TMDB_API_KEY) return [];
+
+  const params = new URLSearchParams({
+    api_key: TMDB_API_KEY,
+    with_genres: genres,
+    sort_by: "popularity.desc",
+    "vote_count.gte": "100",
+    language: "en-US",
+  });
+  if (anime) params.set("with_original_language", "ja");
+
+  const pages = await Promise.allSettled([1, 2].map(async (page) => {
+    const response = await fetch(`https://api.tmdb.org/3/discover/movie?${params}&page=${page}`, {
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return [];
+    const data: { results: TmdbMovie[] } = await response.json();
+    return data.results ?? [];
+  }));
+
+  return pages.flatMap((page) => page.status === "fulfilled" ? page.value : []).map((movie) => ({
+    tmdb_id: movie.id,
+    title: movie.title,
+    overview: movie.overview || "",
+    genres: (movie.genre_ids ?? []).map((id) => TMDB_GENRE_ID_TO_NAME[id]).filter(Boolean),
+    poster_path: movie.poster_path ?? null,
+    tagline: "",
+    vote_average: movie.vote_average ?? null,
+    release_date: movie.release_date || "",
+  }));
+}
+
 export async function fetchNormalModeRecommendations(input: {
   query: string;
   emotion_signal: EmotionSignal;
   target_genre?: string;
 }): Promise<RecommendationResponse> {
-  const emotion = input.emotion_signal.primary_emotion || "neutral";
-  const targetGenreId = input.target_genre ? GENRE_NAME_TO_ID[input.target_genre.toLowerCase()] : undefined;
+  const { primary_emotion: emotion, intensity } = input.emotion_signal;
+  const selectedGenre = input.target_genre?.toLowerCase();
+  const selectedGenreId = selectedGenre ? GENRE_NAME_TO_ID[selectedGenre] : undefined;
+  const queryWords = new Set(tokenize(input.query));
+  const anime = queryWords.has("anime");
+  const queryText = ` ${input.query.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const genreIds = Object.entries(GENRE_NAME_TO_ID)
+    .filter(([genre]) => queryText.includes(` ${genre.replace("-", " ")} `))
+    .map(([, id]) => id);
+  if (queryWords.has("animated")) genreIds.push(GENRE_NAME_TO_ID.animation);
 
-  // TMDB with_genres: "," means AND, "|" means OR. An explicit genre filter
-  // must match; otherwise any of the mood's genres will do.
-  const genresParam = targetGenreId
-    ? String(targetGenreId)
-    : (EMOTION_TO_TMDB_GENRES[emotion] || [18]).join("|");
+  const requiredIds = new Set<number>();
+  if (selectedGenreId) requiredIds.add(selectedGenreId);
+  if (anime) requiredIds.add(GENRE_NAME_TO_ID.animation);
+  const genres = requiredIds.size
+    ? [...requiredIds].join(",")
+    : (genreIds.length ? genreIds : (EMOTION_TO_TMDB_GENRES[emotion] ?? [18])).join("|");
 
-  try {
-    if (!TMDB_API_KEY) throw new Error("NEXT_PUBLIC_TMDB_API_KEY not set");
-    const discoverUrl = (page: number) =>
-      `https://api.tmdb.org/3/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genresParam}&sort_by=popularity.desc&vote_count.gte=100&language=en-US&page=${page}`;
-    const [res1, res2] = await Promise.all([fetch(discoverUrl(1)), fetch(discoverUrl(2))]);
+  const matchesGenre = (movie: MovieRecommendation) => {
+    const movieGenreIds = movie.genres.map((genre) => GENRE_NAME_TO_ID[genre.toLowerCase()]);
+    return requiredIds.size
+      ? [...requiredIds].every((id) => movieGenreIds.includes(id))
+      : !genreIds.length || genreIds.some((id) => movieGenreIds.includes(id));
+  };
+  const local = LOCAL_MOVIE_DATABASE.filter((movie) =>
+    matchesGenre(movie) && (!anime || movie.keywords.includes("anime")),
+  );
+  const live = (await discoverMovies(genres, anime)).filter(matchesGenre);
+  const candidates = new Map<number, MovieRecommendation & Partial<Pick<LocalMovie, "target_emotions" | "keywords">>>(
+    live.map((movie) => [movie.tmdb_id, movie]),
+  );
+  for (const movie of local) candidates.set(movie.tmdb_id, movie);
 
-    if (res1.ok) {
-      const data1 = await res1.json();
-      const data2 = res2.ok ? await res2.json() : { results: [] };
-      const rawResults = [...(data1.results || []), ...(data2.results || [])];
-
-      if (rawResults.length > 0) {
-        const mappedResults: MovieRecommendation[] = rawResults.map((m: {
-          id: number;
-          title: string;
-          overview: string;
-          genre_ids?: number[];
-          poster_path?: string;
-          vote_average?: number;
-          release_date?: string;
-        }) => {
-          const genres = m.genre_ids
-            ? (m.genre_ids.map((id) => TMDB_GENRE_ID_TO_NAME[id]).filter(Boolean) as string[])
-            : ["Drama"];
-
-          return {
-            tmdb_id: m.id,
-            title: m.title,
-            overview: m.overview || "",
-            genres: genres.length > 0 ? genres : ["Drama"],
-            poster_path: m.poster_path || null,
-            tagline: "",
-            vote_average: m.vote_average ?? null,
-            release_date: m.release_date || "",
-            vibe_match_reason: null,
-          };
-        });
-
-        // Discover only filters by genre; float movies whose title/overview
-        // mention the user's words to the top (stable sort keeps popularity order).
-        const queryWords = tokenize(input.query);
-        const overlap = (m: MovieRecommendation) => {
-          const text = `${m.title} ${m.overview}`.toLowerCase();
-          return queryWords.filter((w) => text.includes(w)).length;
-        };
-        mappedResults.sort((a, b) => overlap(b) - overlap(a));
-
-        return {
-          synthesized_query: "",
-          detected_emotion: input.emotion_signal,
-          results: mappedResults,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn("Live TMDB fetch failed for normal mode; using local fallback.", err);
-  }
-
-  // Fallback to local dataset if offline or network error
-  const intensity = input.emotion_signal.intensity ?? 0.5;
-  const genreFilter = input.target_genre?.toLowerCase();
-  const queryWords = tokenize(input.query);
-
-  const scored = LOCAL_MOVIE_DATABASE.map((movie) => ({
+  const scored = [...candidates.values()].map((movie) => ({
     movie,
-    score: scoreMovie(movie, emotion, intensity, queryWords, genreFilter, input.query),
+    score: scoreMovie(movie, emotion, intensity, queryWords, input.query),
   }));
 
   scored.sort((a, b) => b.score - a.score);
@@ -380,6 +360,6 @@ export async function fetchNormalModeRecommendations(input: {
   return {
     synthesized_query: "",
     detected_emotion: input.emotion_signal,
-    results: results,
+    results,
   };
 }

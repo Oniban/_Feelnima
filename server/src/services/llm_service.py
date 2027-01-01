@@ -49,10 +49,6 @@ _VIBE_REASONS_RESPONSE_SCHEMA = {
 
 _RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 
-# Total time for one Gemini call including retries. Every caller has a fallback,
-# so when Gemini is overloaded it's better to use it than to keep a user waiting.
-_CALL_DEADLINE_SECONDS = 20.0
-
 class LLMService:
     def __init__(self, settings: Settings, cache_backend: Optional[CacheBackend] = None):
         if not settings.gemini_api_key:
@@ -73,7 +69,7 @@ class LLMService:
             return await self._generate_text(
                 system_instruction=(
                     "You are an expert cinematic prompt engineer. Transform raw movie "
-                    "requests and detected emotional state into one dense paragraph for "
+                    "requests and detected emotional state into one concise sentence for "
                     "vector search. Output only the search string. "
                     "Do not use emojis or decorative symbols in your output."
                 ),
@@ -96,7 +92,8 @@ class LLMService:
             return original_order
 
         listing = "\n".join(
-            f"- tmdb_id={c['tmdb_id']}: \"{c['title']}\" — {c.get('overview', '')[:280]}"
+            f"- tmdb_id={c['tmdb_id']}: \"{c['title']}\" "
+            f"({', '.join(c.get('genres') or [])}) — {c.get('overview', '')[:280]}"
             for c in candidates
         )
         try:
@@ -105,8 +102,9 @@ class LLMService:
                     "You are a film curator re-ranking vector-search results. Given the "
                     "user's query, their emotional state, and a list of candidate movies, "
                     "reorder the candidates from most to least relevant to what the user "
-                    "actually wants right now. Every candidate id must appear exactly once "
-                    "in your answer — do not add, drop, or invent ids. "
+                    "actually wants right now. Prioritize explicit genre and format requests "
+                    "over incidental details such as weather or setting. Every candidate id "
+                    "must appear exactly once in your answer — do not add, drop, or invent ids. "
                     "Do not use emojis or decorative symbols in your output."
                 ),
                 input_text=(
@@ -172,7 +170,7 @@ class LLMService:
             data = _parse_json_response(raw)
             return {int(item["tmdb_id"]): item["reason"] for item in data["reasons"]}
         except Exception:
-            logger.warning("Batched vibe reason generation failed; using fallback text for all candidates", exc_info=True)
+            logger.warning("Batched vibe reason generation failed; omitting explanations", exc_info=True)
             return {}
 
     # Low-level Gemini REST calls
@@ -185,35 +183,38 @@ class LLMService:
         response_schema: Optional[dict] = None,
     ) -> str:
         model = self.settings.llm_model_id
+        # Flash-Lite 3.5 accepts a thinking level. The older budget field returns 400.
+        thinking = {"thinkingLevel": "MINIMAL"} if model.startswith("gemini-3.5-flash-lite") else {"thinkingBudget": 0}
         generation_config: dict = {
             "temperature": temperature,
             "maxOutputTokens": max_output_tokens,
-            # Thinking tokens count against maxOutputTokens: with thinking on,
-            # flash models spent ~130 of 140 tokens thinking and the synthesized
-            # query came back truncated after 6 words. These tasks don't need it.
-            "thinkingConfig": {"thinkingBudget": 0},
+            "thinkingConfig": thinking,
         }
         if response_schema is not None:
             generation_config["responseMimeType"] = "application/json"
             generation_config["responseSchema"] = response_schema
 
-        async with self._generate_semaphore:
-            response = await self._post_json_with_retry(
-                f"/models/{model}:generateContent",
-                {
-                    "contents": [{"role": "user", "parts": [{"text": input_text}]}],
-                    "systemInstruction": {"parts": [{"text": system_instruction}]},
-                    "generationConfig": generation_config,
-                },
-            )
+        # Bound queueing and the entire retry loop, including slow response bodies.
+        timeout = self.settings.gemini_timeout_seconds
+        deadline = time.monotonic() + timeout
+        async with asyncio.timeout(timeout):
+            async with self._generate_semaphore:
+                response = await self._post_json_with_retry(
+                    f"/models/{model}:generateContent",
+                    {
+                        "contents": [{"role": "user", "parts": [{"text": input_text}]}],
+                        "systemInstruction": {"parts": [{"text": system_instruction}]},
+                        "generationConfig": generation_config,
+                    },
+                    deadline,
+                )
         return self._extract_interaction_text(response)
 
-    async def _post_json_with_retry(self, path: str, payload: dict, max_retries: int = 3) -> dict:
+    async def _post_json_with_retry(self, path: str, payload: dict, deadline: float, max_retries: int = 3) -> dict:
         delay = 0.5
         last_error: Optional[BaseException] = None
         last_status_code: Optional[int] = None
         last_retry_after: float = 60.0
-        deadline = time.monotonic() + _CALL_DEADLINE_SECONDS
 
         for attempt in range(max_retries + 1):
             try:

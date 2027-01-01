@@ -88,7 +88,7 @@ Re-runs are idempotent (point ids = TMDB movie ids).
 Deployable on Render, Railway, Fly.io, AWS ECS, or GCP Cloud Run.
 
 ### 2. Environment Variables Checklist
-- `GEMINI_API_KEY`: API key for Gemini 3.5 Flash.
+- `GEMINI_API_KEY`: Gemini API key. The default model is Gemini 3.5 Flash-Lite.
 - `TMDB_API_READ_ACCESS_TOKEN`: TMDB v4 Read Access Token (or `TMDB_API_KEY`).
 - `QDRANT_HOST` & `QDRANT_API_KEY`: Qdrant Cloud cluster endpoint & API key.
 - `QDRANT_COLLECTION`: Name of collection (default: `movies_hybrid`).
